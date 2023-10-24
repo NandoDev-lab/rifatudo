@@ -1,0 +1,17 @@
+.brief{
+    display: flex;
+    flex-direction: column;
+    justify-content: center; 
+    align-items: center;   
+    width: 100vw;
+    border: 2px solid greenyellow;
+
+   
+}
+.brief p{ 
+    width: 60%;
+    text-align: center;
+    font-size: 2em;
+    margin-top: 1em; 
+    margin-bottom: 1em;
+}
