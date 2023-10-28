@@ -5,8 +5,11 @@ import { useState } from 'react'
 
 
 export default function Login(){  
-    
-  
+    const [Usuario, setUsuario]=useState("")
+    const handleChange= (event:any)=>{
+        setUsuario(event.target.value)
+    }
+    console.log(Usuario)
     return(
         <div className={style.back}>
             <div className={style.form_wrapper}>
@@ -17,10 +20,10 @@ export default function Login(){
                 <div className={style.logForm}>
                   
                     <label htmlFor="userlogin" >E-mail</label>
-                    <input type="text" placeholder='Digite seu e-mail' />
+                    <input type="text" onChange={handleChange} placeholder='Digite seu e-mail' />
                     <label htmlFor="userpassword">Senha</label>
                     <input type="password" placeholder='Digite sua senha' />
-                    <button><Link legacyBehavior href={`/login/loged`}><a>Entrar</a></Link></button>
+                    <button><Link legacyBehavior href={`/login/loged/${Usuario}`} ><a>Entrar</a></Link></button>
                     <p className={style.forgot}>Esqueceu a senha?</p>
                     <p className={style.register}>Ainda não tem Login? <Link legacyBehavior href="" ><a>Registre-se</a></Link></p>
                 </div>
