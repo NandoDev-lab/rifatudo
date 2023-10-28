@@ -2,15 +2,11 @@ import Navbar from "./navbar";
 import Main from "./main";
 
 
-export default function Layout({ children }: any) {
+export default function Layout() {
     return (
-        <>
-            <Navbar />
-            <div>
-
-                <Main />
-                {children}
-            </div>
-        </>
+        <div>
+            <Navbar/>
+            <Main/>      
+        </div>
     )
 }

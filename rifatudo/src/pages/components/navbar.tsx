@@ -13,7 +13,7 @@ export default function Navbar(){
                 <li><Link legacyBehavior href=""><a>Planos</a></Link></li>
                 <li><Link legacyBehavior href=""><a>Termos</a></Link></li>
             </ul>
-            <button><Link legacyBehavior href=""><a>Acesse ou crie sua conta</a></Link></button>
+            <button><Link legacyBehavior href="/login"><a>Acesse ou crie sua conta</a></Link></button>
         </nav>
     )
 }
