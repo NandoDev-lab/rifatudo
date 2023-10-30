@@ -3,6 +3,7 @@ import Navbarloged from '../../components/Navbarloged'
 import style from '../../../styles/dashboard.module.css'
 import Menu from '../../components/menu'
 
+
 export default function Logado(children:any){
 
     const router = useRouter()
@@ -14,7 +15,7 @@ export default function Logado(children:any){
        <Navbarloged nome={Usuario}/>
        <main className={style.dashboard}>
         <div className={style.dashboard_wrapper}>
-           <Menu/>
+           <Menu/>           
         </div>
        </main>
        </div>
