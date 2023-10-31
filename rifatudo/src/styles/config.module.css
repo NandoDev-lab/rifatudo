@@ -1,0 +1,35 @@
+.config{
+    display: flex;
+    flex-direction: column;
+    width: 60%;
+}
+.rules{
+    display: flex;
+    flex-direction: column;
+    margin-top: 10px;
+}
+.rules_title{
+    width: 100%;
+    margin-top: 5px;
+    text-align: center;
+   
+}
+.config label{
+    font-size: larger;
+    font-family: Arial, Helvetica, sans-serif;
+    font-weight: bold;
+    padding: 5px;
+   
+}
+.config input{
+    border: 1px solid blueviolet;
+}
+.config input:hover{
+    border: 2px solid blueviolet;
+}
+.config select{
+    border: 1px solid blueviolet;
+}
+.config select:hover{
+    border: 2px solid blueviolet;
+}

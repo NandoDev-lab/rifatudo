@@ -21,9 +21,11 @@
    background-color: blueviolet;
 }
 .navbrand ul li a{
+    color: black;
+    text-shadow: 1px 1px rgb(121, 4, 150);
     text-decoration: none;
     background-color: blueviolet;
-    font-size: 20px;
+    font-size: 30px;
     font-weight: bolder;
 }
  
