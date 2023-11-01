@@ -1,9 +1,13 @@
-
+import style from '../../styles/premio.module.css'
 
 
 export default function Cash(){
     return (
-        <>
-        <h1>esta é recompensa em dinheiro</h1></>
+       <div className={style.cashReward}>
+        <label htmlFor="">
+           Prêmio          
+        </label>
+        <input type="text" placeholder="Digite o Valor do Prêmio em dinheiro"/>
+       </div>
     )
 }

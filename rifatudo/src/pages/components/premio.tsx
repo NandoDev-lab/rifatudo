@@ -1,6 +1,7 @@
 import { useState } from "react"
 import Object from "./objectreward"
 import Cash from "./cashreward"
+import style from '../../styles/premio.module.css'
 
 export default function Premio() {
     const chosenRender = (selected:any)=>{
@@ -18,7 +19,7 @@ export default function Premio() {
         console.log(selected)
     }
     return (
-        <div>
+        <div className={style.reward}>
             <label htmlFor="">Selecione o tipo de Prêmio</label>
           <select onChange={handleSelection} name="premio" id="premio">
           <option value=""></option>
