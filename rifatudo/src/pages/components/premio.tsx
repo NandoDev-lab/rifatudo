@@ -3,7 +3,7 @@ import Object from "./objectreward"
 import Cash from "./cashreward"
 import style from '../../styles/premio.module.css'
 
-export default function Premio() {
+export default function Premio(props:any) {
     const chosenRender = (selected:any)=>{
         if (selected == 'objeto'){
             return <Object/>
@@ -28,6 +28,7 @@ export default function Premio() {
           </select>
 
           <div>{chosenRender(selected)}</div>
+        
         </div>
     )
 }

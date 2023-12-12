@@ -31,16 +31,14 @@
     margin-top: 10px;
     margin-bottom: 20px;
 }
-.object input{
-    display: none;    
-    background-color: darkgray;
+
+
+.button{
+    width: 200px;
+    height: 40px;
 }
-.object label{
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    aspect-ratio: 16/9;
-    background-color: darkgray;
-    cursor: pointer;
-    
+.premio{
+    width: 200px;
+    height: 200px;
+    border: 1px solid ;
 }
