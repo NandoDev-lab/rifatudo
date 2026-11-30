@@ -249,8 +249,15 @@ export default function DashboardPage({
 
                       <div className={style.cardActions}>
                         <Link
-                          href={`/r/${rifa.slug}`}
+                          href={`/dashboard/rifas/${rifa.id}`}
                           className={`${style.actionBtn} ${style.actionBtnPrimary}`}
+                        >
+                          Gerenciar / Pix
+                        </Link>
+
+                        <Link
+                          href={`/r/${rifa.slug}`}
+                          className={style.actionBtn}
                         >
                           Abrir página
                         </Link>
