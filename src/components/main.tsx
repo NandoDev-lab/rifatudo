@@ -318,9 +318,10 @@ export default function Main() {
 
           <div className={style.footerLinks}>
             <Link href="/">Início</Link>
-            <Link href="#como-funciona">Como funciona</Link>
-            <Link href="#preco-unico">Preço único</Link>
-            <Link href="#planos">Planos</Link>
+            <Link href="/rifas">Vitrine de Rifas</Link>
+            <Link href="/preco-unico">Preço único</Link>
+            <Link href="/planos">Planos</Link>
+            <Link href="/termos">Termos</Link>
             <Link href="/login">Acessar painel</Link>
           </div>
         </div>
