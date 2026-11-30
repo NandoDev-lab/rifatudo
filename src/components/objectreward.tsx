@@ -1,60 +1,103 @@
-import { ChangeEvent, useEffect, useState } from 'react'
+import { ChangeEvent } from 'react'
 import style from '@/styles/premio.module.css'
+import type { RascunhoRifa } from '@/components/menu'
+
+interface ObjectRewardProps {
+  nomeObjeto: string
+  previewUrl: string | null
+  nomeArquivo: string
+  onAtualizar: (parcial: Partial<RascunhoRifa>) => void
+}
 
 /**
- * Campo para seleção e pré-visualização local da foto de um prêmio físico (objeto).
- * O envio definitivo para storage será integrado na Fase 2.
+ * Subformulário para descrever e selecionar a foto de um prêmio físico (objeto).
+ * Gera pré-visualização imediata no navegador; o upload persistente entra na Fase 2.
  */
-export default function ObjectReward() {
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
-  const [nomeArquivo, setNomeArquivo] = useState<string>('')
-
-  // Libera o objeto temporário da memória sempre que a pré-visualização mudar ou o componente desmontar
-  useEffect(() => {
-    return () => {
-      if (previewUrl) {
-        URL.revokeObjectURL(previewUrl)
-      }
-    }
-  }, [previewUrl])
-
-  // Cria a pré-visualização segura a partir do arquivo selecionado pelo usuário
+export default function ObjectReward({
+  nomeObjeto,
+  previewUrl,
+  nomeArquivo,
+  onAtualizar,
+}: ObjectRewardProps) {
+  // Atualiza a pré-visualização da imagem e libera a URL anterior da memória
   const handleFileSelection = (event: ChangeEvent<HTMLInputElement>) => {
     const arquivo = event.target.files?.[0]
-    if (!arquivo) {
-      setPreviewUrl(null)
-      setNomeArquivo('')
-      return
+    if (!arquivo) return
+
+    if (previewUrl) {
+      URL.revokeObjectURL(previewUrl)
     }
 
-    const urlTemporaria = URL.createObjectURL(arquivo)
-    setPreviewUrl(urlTemporaria)
-    setNomeArquivo(arquivo.name)
+    const novaUrl = URL.createObjectURL(arquivo)
+    onAtualizar({
+      imagemPremioUrl: novaUrl,
+      imagemPremioNome: arquivo.name,
+    })
+  }
+
+  // Remove a imagem selecionada e limpa a URL temporária
+  const handleRemoverImagem = () => {
+    if (previewUrl) {
+      URL.revokeObjectURL(previewUrl)
+    }
+    onAtualizar({
+      imagemPremioUrl: null,
+      imagemPremioNome: '',
+    })
   }
 
   return (
     <div className={style.object}>
-      <label id="nomeImagem" htmlFor="foto_premio">
-        Selecione a imagem do prêmio
-      </label>
-
-      <input
-        type="file"
-        id="foto_premio"
-        accept="image/*"
-        onChange={handleFileSelection}
-      />
-
-      {nomeArquivo && <small>Arquivo selecionado: {nomeArquivo}</small>}
-
-      {previewUrl && (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          className={style.premio}
-          src={previewUrl}
-          alt="Pré-visualização do prêmio"
+      <div className={style.objectField}>
+        <label htmlFor="nome_objeto">Nome do prêmio</label>
+        <input
+          id="nome_objeto"
+          type="text"
+          className={style.textInput}
+          value={nomeObjeto}
+          onChange={(e) => onAtualizar({ nomePremioObjeto: e.target.value })}
+          placeholder="Ex.: iPhone 16 Pro, Bicicleta Aro 29, Cesta Especial..."
         />
-      )}
+      </div>
+
+      <div className={style.objectField}>
+        <label htmlFor="foto_premio">Foto do prêmio</label>
+
+        {!previewUrl ? (
+          <label htmlFor="foto_premio" className={style.dropzone}>
+            <strong>Clique para escolher uma imagem do computador</strong>
+            <span>Formatos aceitos: PNG, JPG ou WEBP</span>
+          </label>
+        ) : (
+          <div className={style.previewCard}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              className={style.premio}
+              src={previewUrl}
+              alt="Pré-visualização do prêmio"
+            />
+            <div className={style.previewMeta}>
+              <strong>{nomeArquivo}</strong>
+              <span className={style.helperText}>Pré-visualização pronta para a página da rifa</span>
+              <button
+                type="button"
+                className={style.removeBtn}
+                onClick={handleRemoverImagem}
+              >
+                Remover imagem
+              </button>
+            </div>
+          </div>
+        )}
+
+        <input
+          type="file"
+          id="foto_premio"
+          accept="image/*"
+          className={style.hiddenInput}
+          onChange={handleFileSelection}
+        />
+      </div>
     </div>
   )
 }

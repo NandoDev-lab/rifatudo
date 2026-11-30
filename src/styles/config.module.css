@@ -1,36 +1,134 @@
-/* Estilos da aba de configurações do sorteio (data, tipo de cartela e regras) */
-.config{
-    display: flex;
-    flex-direction: column;
-    width: 60%;
+/* ==========================================================================
+   Estilos da Aba de Configurações do Sorteio
+   ========================================================================== */
+
+.config {
+  display: flex;
+  flex-direction: column;
+  gap: 1.75rem;
 }
-.rules{
-    display: flex;
-    flex-direction: column;
-    margin-top: 10px;
+
+.header h2 {
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: var(--text-primary);
 }
-.rules_title{
-    width: 100%;
-    margin-top: 5px;
-    text-align: center;
-   
+
+.header p {
+  font-size: 0.92rem;
+  color: var(--text-secondary);
+  margin-top: 0.25rem;
 }
-.config label{
-    font-size: larger;
-    font-family: Arial, Helvetica, sans-serif;
-    font-weight: bold;
-    padding: 5px;
-   
+
+.topGrid {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr;
+  gap: 1.5rem;
 }
-.config input{
-    border: 1px solid blueviolet;
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
 }
-.config input:hover{
-    border: 2px solid blueviolet;
+
+.field label,
+.groupLabel {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--text-primary);
 }
-.config select{
-    border: 1px solid blueviolet;
+
+.input {
+  width: 100%;
+  height: 46px;
+  padding: 0 0.95rem;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--border-strong);
+  background: var(--bg-page);
+  color: var(--text-primary);
+  font-size: 0.94rem;
+  transition: border-color var(--transition), background-color var(--transition), box-shadow var(--transition);
 }
-.config select:hover{
-    border: 2px solid blueviolet;
+
+.input:focus {
+  outline: none;
+  border-color: var(--brand-600);
+  background: var(--bg-surface);
+  box-shadow: 0 0 0 4px rgba(124, 58, 237, 0.14);
+}
+
+/* Seletor visual do tipo de cartela */
+.boardGrid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0.85rem;
+}
+
+.boardCard {
+  padding: 0.9rem 1rem;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--border-strong);
+  background: var(--bg-page);
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  transition: border-color var(--transition), background-color var(--transition), box-shadow var(--transition);
+}
+
+.boardCard:hover {
+  border-color: var(--brand-400);
+  background: var(--bg-surface);
+}
+
+.boardCardActive {
+  border-color: var(--brand-600);
+  background: var(--brand-50);
+  box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.14);
+}
+
+.boardCard strong {
+  font-size: 0.94rem;
+  color: var(--text-primary);
+}
+
+.boardCard span {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+/* Seção de regras opcionais */
+.rules {
+  padding: 1.4rem;
+  border-radius: var(--radius-lg);
+  background: var(--bg-page);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.rules_title {
+  font-size: 1rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.rulesSubtitle {
+  font-size: 0.86rem;
+  color: var(--text-muted);
+  margin-top: -0.6rem;
+}
+
+.rules .input {
+  background: var(--bg-surface);
+}
+
+@media (max-width: 780px) {
+  .topGrid,
+  .boardGrid {
+    grid-template-columns: 1fr;
+  }
 }

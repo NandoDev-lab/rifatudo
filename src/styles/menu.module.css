@@ -1,28 +1,169 @@
-/* Estilos do menu de abas de configuração da rifa */
-.menu{
-    display: flex;
+/* ==========================================================================
+   Estilos do Menu em Etapas (Wizard) do Criador de Rifas
+   ========================================================================== */
+
+.menuBar {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.5rem;
+  padding: 1rem 1.25rem;
+  background: var(--bg-page);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.tabButton {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.85rem 1rem;
+  border-radius: var(--radius-md);
+  border: 1.5px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--transition), border-color var(--transition), color var(--transition), box-shadow var(--transition);
+}
+
+.tabButton:hover {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+
+.tabActive {
+  background: var(--bg-surface);
+  border-color: var(--brand-300);
+  color: var(--brand-700);
+  box-shadow: var(--shadow-xs);
+}
+
+.stepBadge {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.82rem;
+  font-weight: 800;
+  flex-shrink: 0;
+  transition: background-color var(--transition), color var(--transition);
+}
+
+.tabActive .stepBadge {
+  background: linear-gradient(135deg, var(--brand-600), var(--brand-700));
+  color: #ffffff;
+}
+
+.tabMeta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.tabTitle {
+  font-size: 0.92rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.tabHint {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  margin-top: 0.15rem;
+}
+
+.contentArea {
+  padding: 2rem 2rem 1.5rem;
+}
+
+/* Rodapé de navegação entre etapas */
+.wizardFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.25rem 2rem;
+  background: var(--bg-page);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.footerInfo {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.footerActions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.prevBtn {
+  padding: 0.68rem 1.25rem;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 0.9rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color var(--transition), background-color var(--transition);
+}
+
+.prevBtn:hover:not(:disabled) {
+  border-color: var(--brand-400);
+  background: var(--brand-50);
+}
+
+.prevBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.nextBtn {
+  padding: 0.68rem 1.4rem;
+  border-radius: var(--radius-md);
+  border: none;
+  background: linear-gradient(135deg, var(--brand-600), var(--brand-700));
+  color: #ffffff;
+  font-size: 0.9rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: var(--shadow-brand);
+  transition: transform var(--transition), filter var(--transition);
+}
+
+.nextBtn:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.06);
+}
+
+@media (max-width: 860px) {
+  .menuBar {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .contentArea {
+    padding: 1.4rem 1.25rem;
+  }
+
+  .wizardFooter {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 1rem 1.25rem;
+  }
+
+  .footerActions {
     justify-content: space-between;
-    align-items: center;
-    width: 80%;
-    height: 20%;
-    margin-top: 10px;
-    background-color: transparent;
+  }
 }
-.menu button{
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    padding: 5px;
-    border: 1px solid blueviolet;
-    box-shadow: 2px 2px;
-    border-radius: 10px;
-    background-color: transparent;
-    font-size: larger;
-    font-weight: bolder;
-}
-.menu button img{
-    background-color: transparent;
-}
-.menu button:hover{
-    background-color:blueviolet;
+
+@media (max-width: 480px) {
+  .menuBar {
+    grid-template-columns: 1fr;
+  }
 }

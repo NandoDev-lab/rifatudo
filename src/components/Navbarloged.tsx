@@ -8,40 +8,60 @@ interface NavbarLogedProps {
 }
 
 /**
- * Barra de navegação exibida dentro do painel do usuário.
+ * Barra de navegação exibida no painel do organizador autenticado.
+ * Mostra avatar com inicial do usuário, atalhos e ação de saída.
  */
 export default function Navbarloged({ nome }: NavbarLogedProps) {
+  const nomeExibicao = nome?.trim() || 'Organizador'
+  const inicial = nomeExibicao.charAt(0).toUpperCase()
+
   return (
-    <nav className={style.navbrand}>
-      <Link href="/">
-        <Image
-          className={style.logo}
-          src="/images/RifaTudo.png"
-          width={100}
-          height={70}
-          alt="Logo RifaTudo"
-          priority
-        />
-      </Link>
+    <header className={style.header}>
+      <nav className={style.navbrand} aria-label="Navegação do painel">
+        <Link href="/" className={style.brand}>
+          <span className={style.logoBox}>
+            <Image
+              className={style.logo}
+              src="/images/RifaTudo.png"
+              width={48}
+              height={48}
+              alt="Logo RifaTudo"
+              priority
+            />
+          </span>
+          <span>
+            Rifa<span className={style.brandAccent}>Tudo</span>
+          </span>
+        </Link>
 
-      <ul>
-        <li>
-          <Link href="/">Início</Link>
-        </li>
-        <li>
-          <Link href="#preco-unico">Preço único</Link>
-        </li>
-        <li>
-          <Link href="#planos">Planos</Link>
-        </li>
-        <li>
-          <Link href="#termos">Termos</Link>
-        </li>
-      </ul>
+        <ul className={style.navLinks}>
+          <li>
+            <Link href="/">Início</Link>
+          </li>
+          <li>
+            <Link href="/#preco-unico">Preço único</Link>
+          </li>
+          <li>
+            <Link href="/#planos">Planos</Link>
+          </li>
+          <li>
+            <Link href="/#termos">Termos</Link>
+          </li>
+        </ul>
 
-      <button type="button">
-        <Link href="/">Bem-vindo, {nome || 'Usuário'}</Link>
-      </button>
-    </nav>
+        <div className={style.actions}>
+          <span className={style.userChip}>
+            <span className={style.avatar} aria-hidden="true">
+              {inicial}
+            </span>
+            <span>Olá, {nomeExibicao}</span>
+          </span>
+
+          <Link href="/" className={style.logoutLink}>
+            Sair
+          </Link>
+        </div>
+      </nav>
+    </header>
   )
 }

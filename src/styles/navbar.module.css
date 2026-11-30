@@ -1,44 +1,190 @@
-/* Estilos da barra de navegação principal e autenticada */
-.navbrand{
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    background-color: blueviolet;
-}
-.logo{
-    margin-left: 20px;  
+/* ==========================================================================
+   Estilos da Barra de Navegação (Visitante e Usuário Autenticado)
+   ========================================================================== */
+
+.header {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  width: 100%;
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--border-subtle);
 }
 
-.navbrand ul {
-    display: flex;
-    justify-content: space-around;
-    margin-left: 100px;
-    align-items: center;
-    background-color: blueviolet;
+.navbrand {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0.85rem 1.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5rem;
 }
-.navbrand ul li{
-   display: flex;
-   margin: 20px 40px;
-   list-style: none;
-   background-color: blueviolet;
+
+/* Bloco da marca com ícone arredondado e nome estilizado */
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.7rem;
+  font-weight: 800;
+  font-size: 1.3rem;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+  flex-shrink: 0;
 }
-.navbrand ul li a{
-    color: black;
-    text-shadow: 1px 1px rgb(121, 4, 150);
-    text-decoration: none;
-    background-color: blueviolet;
-    font-size: 30px;
-    font-weight: bolder;
+
+.logoBox {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: var(--shadow-sm);
+  border: 1px solid rgba(124, 58, 237, 0.25);
+  background: var(--brand-500);
 }
- 
- .navbrand button{   
-    padding: 5px;
-    margin-right: 20px;
-    border-radius: 10px;
-    font-size: 20px;
- }
- .navbrand button a{
-    text-decoration: none;
-    font-family: Arial;
-    font-weight: bolder;
- }
+
+.logo {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.brandAccent {
+  color: var(--brand-600);
+}
+
+/* Lista central de links */
+.navLinks {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  list-style: none;
+}
+
+.navLinks a {
+  display: inline-block;
+  padding: 0.5rem 0.9rem;
+  border-radius: var(--radius-full);
+  font-size: 0.94rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  transition: background-color var(--transition), color var(--transition);
+}
+
+.navLinks a:hover {
+  background-color: var(--brand-50);
+  color: var(--brand-700);
+}
+
+/* Área de ações à direita */
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-shrink: 0;
+}
+
+.ghostLink {
+  padding: 0.55rem 1rem;
+  border-radius: var(--radius-full);
+  font-size: 0.94rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  transition: background-color var(--transition), color var(--transition);
+}
+
+.ghostLink:hover {
+  background-color: var(--bg-subtle);
+  color: var(--brand-700);
+}
+
+.ctaButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  padding: 0.65rem 1.3rem;
+  border-radius: var(--radius-full);
+  background: linear-gradient(135deg, var(--brand-600) 0%, var(--brand-700) 100%);
+  color: #ffffff;
+  font-size: 0.92rem;
+  font-weight: 700;
+  box-shadow: var(--shadow-brand);
+  transition: transform var(--transition), box-shadow var(--transition), filter var(--transition);
+}
+
+.ctaButton:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.06);
+  box-shadow: 0 12px 28px rgba(124, 58, 237, 0.35);
+}
+
+/* Pill de usuário autenticado */
+.userChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.35rem 0.9rem 0.35rem 0.4rem;
+  border-radius: var(--radius-full);
+  background: var(--brand-50);
+  border: 1px solid var(--brand-200);
+  color: var(--brand-900);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-full);
+  background: linear-gradient(135deg, var(--brand-600), var(--gold-500));
+  color: #ffffff;
+  font-size: 0.82rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-transform: uppercase;
+}
+
+.logoutLink {
+  padding: 0.5rem 0.95rem;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 0.88rem;
+  font-weight: 600;
+  transition: border-color var(--transition), color var(--transition), background-color var(--transition);
+}
+
+.logoutLink:hover {
+  border-color: var(--danger-text);
+  color: var(--danger-text);
+  background: var(--danger-bg);
+}
+
+/* Responsividade para tablets e celulares */
+@media (max-width: 900px) {
+  .navLinks {
+    display: none;
+  }
+
+  .navbrand {
+    padding: 0.75rem 1rem;
+  }
+
+  .ghostLink {
+    display: none;
+  }
+
+  .ctaButton {
+    padding: 0.55rem 1rem;
+    font-size: 0.86rem;
+  }
+}

@@ -1,12 +1,190 @@
+import style from '@/styles/dados.module.css'
+import { TEMAS_DISPONIVEIS } from '@/components/theme'
+import type { RascunhoRifa } from '@/components/menu'
+
+interface DadosProps {
+  rascunho: RascunhoRifa
+  onAtualizar: (parcial: Partial<RascunhoRifa>) => void
+}
+
 /**
- * Aba reservada para os dados gerais da rifa (título, descrição, valor da cota,
- * quantidade, visibilidade e configuração de pagamento) — será implementada na Fase 2.
+ * Etapa final do criador de rifas: título, descrição, preço/quantidade de cotas,
+ * visibilidade (pública ou privada) e modalidade de pagamento (Pix manual/automático).
  */
-export default function Dados() {
+export default function Dados({ rascunho, onAtualizar }: DadosProps) {
+  const temaAtual =
+    TEMAS_DISPONIVEIS.find((t) => t.id === rascunho.temaId)?.nome || rascunho.temaId
+
+  const resumoPremio =
+    rascunho.tipoPremio === 'dinheiro'
+      ? `Dinheiro (${rascunho.valorPremioDinheiro ? `R$ ${rascunho.valorPremioDinheiro}` : 'valor a definir'})`
+      : `Objeto (${rascunho.nomePremioObjeto || 'nome a definir'})`
+
   return (
-    <div>
-      <h1>Dados da Rifa</h1>
-      <p>Em breve: título, valor da cota, visibilidade e forma de pagamento.</p>
+    <div className={style.wrapper}>
+      <div className={style.header}>
+        <h2>Dados da rifa e publicação</h2>
+        <p>
+          Complete as informações principais, defina se a rifa aparecerá na vitrine pública e escolha como receber via Pix.
+        </p>
+      </div>
+
+      <div className={style.formGrid}>
+        <div className={`${style.field} ${style.fullWidth}`}>
+          <label htmlFor="titulo_rifa">Título da rifa</label>
+          <input
+            id="titulo_rifa"
+            type="text"
+            className={style.input}
+            value={rascunho.titulo}
+            onChange={(e) => onAtualizar({ titulo: e.target.value })}
+            placeholder="Ex.: Chá Rifa da Helena, Rifa Solidária de Formatura..."
+          />
+        </div>
+
+        <div className={`${style.field} ${style.fullWidth}`}>
+          <label htmlFor="descricao_rifa">Descrição</label>
+          <textarea
+            id="descricao_rifa"
+            className={style.textarea}
+            value={rascunho.descricao}
+            onChange={(e) => onAtualizar({ descricao: e.target.value })}
+            placeholder="Conte o objetivo da arrecadação e os detalhes importantes para quem for participar."
+          />
+        </div>
+
+        <div className={style.field}>
+          <label htmlFor="preco_cota">Valor por cota (R$)</label>
+          <input
+            id="preco_cota"
+            type="text"
+            className={style.input}
+            value={rascunho.precoCota}
+            onChange={(e) => onAtualizar({ precoCota: e.target.value })}
+            placeholder="Ex.: 10,00"
+          />
+        </div>
+
+        <div className={style.field}>
+          <label htmlFor="qtd_cotas">Quantidade de cotas</label>
+          <input
+            id="qtd_cotas"
+            type="number"
+            min={10}
+            max={10000}
+            className={style.input}
+            value={rascunho.quantidadeCotas}
+            onChange={(e) => onAtualizar({ quantidadeCotas: e.target.value })}
+          />
+        </div>
+
+        {/* Seletor de descoberta: vitrine pública vs link privado */}
+        <div className={`${style.field} ${style.fullWidth}`}>
+          <label>Visibilidade da rifa</label>
+          <div className={style.optionGrid}>
+            <button
+              type="button"
+              className={`${style.optionCard} ${
+                rascunho.visibilidade === 'PUBLICA' ? style.optionCardActive : ''
+              }`}
+              onClick={() => onAtualizar({ visibilidade: 'PUBLICA' })}
+            >
+              <strong>Pública (Vitrine + Link)</strong>
+              <span>Aparece na página de exploração do RifaTudo e pode ser compartilhada por link.</span>
+            </button>
+
+            <button
+              type="button"
+              className={`${style.optionCard} ${
+                rascunho.visibilidade === 'PRIVADA' ? style.optionCardActive : ''
+              }`}
+              onClick={() => onAtualizar({ visibilidade: 'PRIVADA' })}
+            >
+              <strong>Privada (Somente por Link)</strong>
+              <span>Não aparece na vitrine pública; apenas quem receber o link consegue acessar.</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Seletor de pagamentos híbridos */}
+        <div className={`${style.field} ${style.fullWidth}`}>
+          <label>Forma de recebimento via Pix</label>
+          <div className={style.optionGridThree}>
+            <button
+              type="button"
+              className={`${style.optionCard} ${
+                rascunho.modoPagamento === 'MANUAL' ? style.optionCardActive : ''
+              }`}
+              onClick={() => onAtualizar({ modoPagamento: 'MANUAL' })}
+            >
+              <strong>Pix Manual</strong>
+              <span>Participante envia comprovante e você aprova no painel.</span>
+            </button>
+
+            <button
+              type="button"
+              className={`${style.optionCard} ${
+                rascunho.modoPagamento === 'AUTOMATICO' ? style.optionCardActive : ''
+              }`}
+              onClick={() => onAtualizar({ modoPagamento: 'AUTOMATICO' })}
+            >
+              <strong>Pix Automático</strong>
+              <span>QR Code com baixa automática imediata na cartela.</span>
+            </button>
+
+            <button
+              type="button"
+              className={`${style.optionCard} ${
+                rascunho.modoPagamento === 'AMBOS' ? style.optionCardActive : ''
+              }`}
+              onClick={() => onAtualizar({ modoPagamento: 'AMBOS' })}
+            >
+              <strong>Ambos (Híbrido)</strong>
+              <span>Oferece Pix automático e opção manual com comprovante.</span>
+            </button>
+          </div>
+        </div>
+
+        {(rascunho.modoPagamento === 'MANUAL' || rascunho.modoPagamento === 'AMBOS') && (
+          <div className={`${style.field} ${style.fullWidth}`}>
+            <label htmlFor="chave_pix">Sua chave Pix (para recebimento manual)</label>
+            <input
+              id="chave_pix"
+              type="text"
+              className={style.input}
+              value={rascunho.chavePix}
+              onChange={(e) => onAtualizar({ chavePix: e.target.value })}
+              placeholder="CPF, e-mail, telefone ou chave aleatória"
+            />
+          </div>
+        )}
+      </div>
+
+      {/* Resumo visual das escolhas feitas nas 4 etapas */}
+      <div className={style.summaryBox}>
+        <h3>Resumo do rascunho atual</h3>
+        <div className={style.summaryChips}>
+          <span className={style.chip}>Tema: {temaAtual}</span>
+          <span className={style.chip}>
+            Cartela: {rascunho.tipoCartela === 'numeros' ? 'Números' : 'Nomes'}
+          </span>
+          <span className={style.chip}>Prêmio: {resumoPremio}</span>
+          <span className={style.chip}>
+            Visibilidade: {rascunho.visibilidade === 'PUBLICA' ? 'Pública' : 'Privada'}
+          </span>
+          <span className={style.chip}>
+            Pagamento:{' '}
+            {rascunho.modoPagamento === 'AMBOS'
+              ? 'Pix Manual + Automático'
+              : rascunho.modoPagamento === 'AUTOMATICO'
+              ? 'Pix Automático'
+              : 'Pix Manual'}
+          </span>
+        </div>
+        <p className={style.note}>
+          A persistência real no PostgreSQL e a publicação do link da rifa serão conectadas nas Fases 1 e 2.
+        </p>
+      </div>
     </div>
   )
 }
