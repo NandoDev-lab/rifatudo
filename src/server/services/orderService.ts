@@ -1,5 +1,6 @@
 import { OrderStatus, PaymentStatus, Prisma, TicketStatus } from '@prisma/client'
 import { prisma } from '@/server/db'
+import { gerarPixManualDoCriador } from '@/server/providers/pixProvider'
 
 // Prazo máximo de validade de uma pré-compra sem pagamento: 5 minutos
 export const PRE_COMPRA_TTL_MS = 5 * 60 * 1000
@@ -160,6 +161,9 @@ export async function criarPreCompra(input: CriarPreCompraInput) {
 
   const rifa = await prisma.raffle.findUnique({
     where: { slug: input.slug },
+    include: {
+      owner: { select: { name: true } },
+    },
   })
 
   if (!rifa || rifa.status !== 'ACTIVE') {
@@ -172,7 +176,7 @@ export async function criarPreCompra(input: CriarPreCompraInput) {
   const agora = new Date()
   const expiresAt = new Date(agora.getTime() + PRE_COMPRA_TTL_MS)
 
-  return prisma.$transaction(async (tx) => {
+  const resultadoTransacao = await prisma.$transaction(async (tx) => {
     const cotas = await tx.ticket.findMany({
       where: {
         raffleId: rifa.id,
@@ -262,6 +266,27 @@ export async function criarPreCompra(input: CriarPreCompraInput) {
       concurrentBuyersCount: maxInteressadosAntes + 1,
     }
   })
+
+  // Gera QR Code escaneável + BR Code com a chave Pix cadastrada pelo criador da rifa
+  let manualPixPayload: string | null = null
+  let manualPixQrCode: string | null = null
+
+  if (rifa.manualPixKey && rifa.manualPixKey.trim().length > 0) {
+    const pixCriador = await gerarPixManualDoCriador({
+      chavePix: rifa.manualPixKey,
+      valor: resultadoTransacao.totalAmount,
+      orderId: resultadoTransacao.id,
+      nomeOrganizador: rifa.owner.name,
+    })
+    manualPixPayload = pixCriador.payload
+    manualPixQrCode = pixCriador.qrCodeImage
+  }
+
+  return {
+    ...resultadoTransacao,
+    manualPixPayload,
+    manualPixQrCode,
+  }
 }
 
 /**

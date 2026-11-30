@@ -682,6 +682,31 @@
   color: var(--text-secondary);
 }
 
+/* Container centralizado do QR Code Pix escaneável */
+.qrBox {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.9rem;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+}
+
+.qrImage {
+  width: 196px;
+  height: 196px;
+  display: block;
+  border-radius: var(--radius-sm);
+}
+
+.qrCaption {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  text-align: center;
+}
+
 .brcodeText {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 0.76rem;

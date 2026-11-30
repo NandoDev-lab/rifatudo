@@ -14,6 +14,8 @@ interface PedidoPreCompraCriado {
   codes: string[]
   paymentMode: 'MANUAL' | 'AUTO' | 'BOTH'
   manualPixKey: string | null
+  manualPixPayload: string | null
+  manualPixQrCode: string | null
   hasConcurrentBuyers: boolean
   concurrentBuyersCount: number
 }
@@ -23,6 +25,7 @@ interface CobrancaPixAuto {
   paymentId: string
   providerRef: string
   qrCodePayload: string
+  qrCodeImage: string
   amount: number
   expiresAt: string
   isSimulated: boolean
@@ -541,11 +544,25 @@ export default function PrePurchaseModal({
                     {/* Painel Pix Automático */}
                     {abaPagamento === 'AUTO' && (
                       <div className={style.brcodeBox}>
-                        <span>Pix Copia-e-Cola (confirmação instantânea)</span>
+                        <span>Escaneie o QR Code ou copie o Pix Copia-e-Cola</span>
                         {carregandoAuto ? (
-                          <p className={style.modalSubtitle}>Gerando código Pix...</p>
+                          <p className={style.modalSubtitle}>Gerando QR Code Pix...</p>
                         ) : cobrancaAuto ? (
                           <>
+                            {cobrancaAuto.qrCodeImage && (
+                              <div className={style.qrBox}>
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={cobrancaAuto.qrCodeImage}
+                                  alt="QR Code Pix Automático"
+                                  className={style.qrImage}
+                                />
+                                <span className={style.qrCaption}>
+                                  Abra o app do seu banco e escaneie o QR Code ({formatarReal(cobrancaAuto.amount)})
+                                </span>
+                              </div>
+                            )}
+
                             <div className={style.brcodeText}>
                               {cobrancaAuto.qrCodePayload}
                             </div>
@@ -580,12 +597,45 @@ export default function PrePurchaseModal({
                       </div>
                     )}
 
-                    {/* Painel Pix Manual */}
+                    {/* Painel Pix Manual com QR Code gerado a partir da chave Pix do criador */}
                     {abaPagamento === 'MANUAL' && (
                       <>
+                        {pedido.manualPixQrCode && (
+                          <div className={style.brcodeBox}>
+                            <span>1. Escaneie o QR Code Pix do organizador</span>
+                            <div className={style.qrBox}>
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={pedido.manualPixQrCode}
+                                alt="QR Code Pix do organizador da rifa"
+                                className={style.qrImage}
+                              />
+                              <span className={style.qrCaption}>
+                                Valor preenchido automaticamente: {formatarReal(pedido.totalAmount)}
+                              </span>
+                            </div>
+
+                            {pedido.manualPixPayload && (
+                              <div className={style.brcodeActions}>
+                                <button
+                                  type="button"
+                                  className={style.copyPixBtn}
+                                  onClick={() =>
+                                    handleCopiar(pedido.manualPixPayload || '', 'manual_brcode')
+                                  }
+                                >
+                                  {copiadoTexto === 'manual_brcode'
+                                    ? 'Pix Copia-e-Cola copiado!'
+                                    : 'Copiar Pix Copia-e-Cola'}
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+
                         {pedido.manualPixKey && (
                           <div className={style.pixBox}>
-                            <span>1. Faça o Pix para a chave do organizador</span>
+                            <span>Ou copie a chave Pix cadastrada pelo organizador</span>
                             <div className={style.pixRow}>
                               <code>{pedido.manualPixKey}</code>
                               <button

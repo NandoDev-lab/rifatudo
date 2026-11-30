@@ -4,7 +4,10 @@ import {
   confirmarPagamentoPedido,
   sincronizarExpiracoesRifa,
 } from '@/server/services/orderService'
-import { obterPixGatewayProvider } from '@/server/providers/pixProvider'
+import {
+  gerarQrCodeDataUrl,
+  obterPixGatewayProvider,
+} from '@/server/providers/pixProvider'
 import { salvarImagemLocal } from '@/server/storage'
 
 /**
@@ -74,11 +77,13 @@ export async function iniciarPixAutomatico(orderId: string) {
     pedido.payment.providerRef &&
     pedido.payment.qrCodePayload
   ) {
+    const qrCodeImage = await gerarQrCodeDataUrl(pedido.payment.qrCodePayload)
     return {
       orderId: pedido.id,
       paymentId: pedido.payment.id,
       providerRef: pedido.payment.providerRef,
       qrCodePayload: pedido.payment.qrCodePayload,
+      qrCodeImage,
       amount: Number(pedido.totalAmount),
       expiresAt: pedido.expiresAt.toISOString(),
       isSimulated: provedor.isSimulated,
@@ -116,6 +121,7 @@ export async function iniciarPixAutomatico(orderId: string) {
     paymentId: payment.id,
     providerRef: cobranca.providerRef,
     qrCodePayload: cobranca.qrCodePayload,
+    qrCodeImage: cobranca.qrCodeImage,
     amount: Number(pedido.totalAmount),
     expiresAt: pedido.expiresAt.toISOString(),
     isSimulated: cobranca.isSimulated,

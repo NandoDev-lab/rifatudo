@@ -1,4 +1,5 @@
 import crypto from 'node:crypto'
+import QRCode from 'qrcode'
 
 export interface CriarCobrancaPixInput {
   orderId: string
@@ -11,6 +12,7 @@ export interface CriarCobrancaPixInput {
 export interface CobrancaPixResultado {
   providerRef: string
   qrCodePayload: string
+  qrCodeImage: string
   isSimulated: boolean
 }
 
@@ -22,6 +24,34 @@ export interface PixGatewayProvider {
   readonly nome: string
   readonly isSimulated: boolean
   criarCobrancaPix(input: CriarCobrancaPixInput): Promise<CobrancaPixResultado>
+}
+
+/**
+ * Normaliza a chave Pix cadastrada pelo criador para o formato aceito no BR Code EMV:
+ * - Remove pontos/traços/barras de CPF ou CNPJ;
+ * - Mantém e-mail, chave aleatória (UUID) e telefone internacional (+55...) intactos.
+ */
+export function normalizarChavePixParaEmv(chaveBruta: string): string {
+  const chave = chaveBruta.trim()
+  if (!chave) return ''
+
+  // Se for e-mail, UUID ou telefone já com +55, mantém como está
+  if (chave.includes('@') || chave.startsWith('+')) {
+    return chave
+  }
+
+  // Se for chave aleatória (UUID com hifens e letras hexadecimais)
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(chave)) {
+    return chave
+  }
+
+  // Se contiver apenas dígitos e separadores de máscara (CPF/CNPJ/telefone)
+  const apenasDigitos = chave.replace(/\D/g, '')
+  if (apenasDigitos.length === 11 || apenasDigitos.length === 14) {
+    return apenasDigitos
+  }
+
+  return chave
 }
 
 // Formata um campo TLV no padrão EMV QRCPS (ID + tamanho com 2 dígitos + valor)
@@ -47,7 +77,8 @@ function calcularCrc16Ccitt(payloadSemCrc: string): string {
 }
 
 /**
- * Monta um payload Pix Copia-e-Cola (BR Code EMV) estruturalmente válido com CRC16.
+ * Monta um payload Pix Copia-e-Cola (BR Code EMV) estruturalmente válido com CRC16,
+ * utilizando a chave Pix cadastrada pelo criador e o valor exato do pedido.
  */
 export function gerarPayloadPixEmv({
   chavePix,
@@ -62,24 +93,28 @@ export function gerarPayloadPixEmv({
   recebedor?: string
   cidade?: string
 }): string {
+  const chaveNormalizada = normalizarChavePixParaEmv(chavePix)
+
   const merchantAccount = emv(
     '26',
-    emv('00', 'br.gov.bcb.pix') + emv('01', chavePix.slice(0, 77))
+    emv('00', 'br.gov.bcb.pix') + emv('01', chaveNormalizada.slice(0, 77))
   )
 
-  const nomeLimpo = recebedor
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^A-Za-z0-9 ]/g, '')
-    .toUpperCase()
-    .slice(0, 25) || 'RIFATUDO'
+  const nomeLimpo =
+    recebedor
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^A-Za-z0-9 ]/g, '')
+      .toUpperCase()
+      .slice(0, 25) || 'RIFATUDO'
 
-  const cidadeLimpa = cidade
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^A-Za-z0-9 ]/g, '')
-    .toUpperCase()
-    .slice(0, 15) || 'SAO PAULO'
+  const cidadeLimpa =
+    cidade
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^A-Za-z0-9 ]/g, '')
+      .toUpperCase()
+      .slice(0, 15) || 'SAO PAULO'
 
   const txidLimpo = txid.replace(/[^A-Za-z0-9]/g, '').slice(0, 25) || 'RIFATUDO'
 
@@ -99,8 +134,47 @@ export function gerarPayloadPixEmv({
 }
 
 /**
+ * Gera uma imagem PNG Data URL de QR Code escaneável por qualquer app bancário.
+ */
+export async function gerarQrCodeDataUrl(payload: string): Promise<string> {
+  return QRCode.toDataURL(payload, {
+    width: 240,
+    margin: 2,
+    errorCorrectionLevel: 'M',
+    color: {
+      dark: '#1a1333',
+      light: '#ffffff',
+    },
+  })
+}
+
+/**
+ * Gera o BR Code e a imagem QR Code escaneável a partir da chave Pix do criador da rifa.
+ */
+export async function gerarPixManualDoCriador({
+  chavePix,
+  valor,
+  orderId,
+  nomeOrganizador,
+}: {
+  chavePix: string
+  valor: number
+  orderId: string
+  nomeOrganizador?: string
+}): Promise<{ payload: string; qrCodeImage: string }> {
+  const payload = gerarPayloadPixEmv({
+    chavePix,
+    valor,
+    txid: `RT${orderId.slice(-10).toUpperCase()}`,
+    recebedor: nomeOrganizador || 'ORGANIZADOR RIFATUDO',
+  })
+  const qrCodeImage = await gerarQrCodeDataUrl(payload)
+  return { payload, qrCodeImage }
+}
+
+/**
  * Provedor simulador local para desenvolvimento e testes ponta a ponta.
- * Gera cobrança BR Code válida e permite confirmar via endpoint oficial /api/webhooks/pix.
+ * Gera cobrança BR Code válida + QR Code e permite confirmar via /api/webhooks/pix.
  */
 class LocalPixSimulatorProvider implements PixGatewayProvider {
   readonly nome = 'simulator'
@@ -119,9 +193,12 @@ class LocalPixSimulatorProvider implements PixGatewayProvider {
       recebedor: input.merchantName || 'RIFATUDO PLATAFORMA',
     })
 
+    const qrCodeImage = await gerarQrCodeDataUrl(qrCodePayload)
+
     return {
       providerRef,
       qrCodePayload,
+      qrCodeImage,
       isSimulated: true,
     }
   }
