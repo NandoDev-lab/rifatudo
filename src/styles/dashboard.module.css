@@ -1,11 +1,25 @@
 /* ==========================================================================
-   Estilos do Painel do Organizador — Criador de Rifas
+   Estilos do Painel do Organizador (Minhas Rifas e Criador de Rifas)
    ========================================================================== */
 
 .dashboard {
-  max-width: 1080px;
+  max-width: 1120px;
   margin: 0 auto;
-  padding: 2.5rem 1.5rem 4rem;
+  padding: 2.25rem 1.5rem 4rem;
+}
+
+.backLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--brand-700);
+  margin-bottom: 1rem;
+}
+
+.backLink:hover {
+  text-decoration: underline;
 }
 
 .pageHeader {
@@ -49,6 +63,56 @@
   background: var(--gold-500);
 }
 
+.primaryAction {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  padding: 0.8rem 1.45rem;
+  border-radius: var(--radius-full);
+  background: linear-gradient(135deg, var(--brand-600), var(--brand-700));
+  color: #ffffff;
+  font-size: 0.94rem;
+  font-weight: 700;
+  box-shadow: var(--shadow-brand);
+  transition: transform var(--transition), filter var(--transition);
+}
+
+.primaryAction:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.06);
+}
+
+/* Cards de métricas consolidadas */
+.metricsGrid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 1rem;
+  margin-bottom: 2rem;
+}
+
+.metricCard {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 1.2rem 1.35rem;
+  box-shadow: var(--shadow-xs);
+}
+
+.metricLabel {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.metricValue {
+  display: block;
+  margin-top: 0.35rem;
+  font-size: 1.65rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
 .dashboard_wrapper {
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
@@ -57,8 +121,226 @@
   overflow: hidden;
 }
 
-@media (max-width: 720px) {
+/* Estado vazio quando o organizador ainda não criou rifas */
+.emptyState {
+  background: var(--bg-surface);
+  border: 1px dashed var(--brand-300);
+  border-radius: var(--radius-xl);
+  padding: 3.5rem 2rem;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.emptyState h2 {
+  font-size: 1.35rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.emptyState p {
+  font-size: 0.95rem;
+  color: var(--text-secondary);
+  max-width: 480px;
+  margin-bottom: 0.5rem;
+}
+
+/* Lista de cards das rifas persistidas */
+.rafflesGrid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 1.25rem;
+}
+
+.raffleCard {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xl);
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+}
+
+.raffleBanner {
+  position: relative;
+  height: 112px;
+  background-size: cover;
+  background-position: center;
+  padding: 1rem 1.2rem;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.raffleBanner::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(26, 19, 51, 0.45), rgba(26, 19, 51, 0.15));
+}
+
+.pillGroup {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.pill {
+  padding: 0.28rem 0.7rem;
+  border-radius: var(--radius-full);
+  font-size: 0.74rem;
+  font-weight: 700;
+  backdrop-filter: blur(8px);
+}
+
+.pillActive {
+  background: rgba(16, 185, 129, 0.92);
+  color: #ffffff;
+}
+
+.pillDraft {
+  background: rgba(245, 158, 11, 0.92);
+  color: #ffffff;
+}
+
+.pillNeutral {
+  background: rgba(255, 255, 255, 0.9);
+  color: var(--text-primary);
+}
+
+.raffleBody {
+  padding: 1.25rem 1.35rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  flex: 1;
+}
+
+.raffleTitle {
+  font-size: 1.12rem;
+  font-weight: 800;
+  color: var(--text-primary);
+  line-height: 1.25;
+}
+
+.raffleMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.progressWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.progressLabels {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.progressTrack {
+  width: 100%;
+  height: 8px;
+  border-radius: var(--radius-full);
+  background: var(--bg-subtle);
+  overflow: hidden;
+}
+
+.progressFill {
+  height: 100%;
+  border-radius: var(--radius-full);
+  background: linear-gradient(90deg, var(--brand-600), var(--gold-500));
+}
+
+.cardActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding-top: 0.85rem;
+  margin-top: auto;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.actionBtn {
+  padding: 0.5rem 0.85rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-page);
+  color: var(--text-primary);
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color var(--transition), border-color var(--transition);
+}
+
+.actionBtn:hover:not(:disabled) {
+  background: var(--brand-50);
+  border-color: var(--brand-400);
+}
+
+.actionBtnPrimary {
+  background: var(--brand-600);
+  border-color: var(--brand-600);
+  color: #ffffff;
+}
+
+.actionBtnPrimary:hover {
+  background: var(--brand-700);
+  border-color: var(--brand-700);
+}
+
+.actionBtnDanger {
+  color: var(--danger-text);
+  border-color: #fecaca;
+  background: var(--danger-bg);
+}
+
+.actionBtnDanger:hover:not(:disabled) {
+  background: #fee2e2;
+  border-color: var(--danger-text);
+}
+
+.feedbackBanner {
+  margin-bottom: 1.25rem;
+  padding: 0.8rem 1rem;
+  border-radius: var(--radius-md);
+  background: var(--danger-bg);
+  border: 1px solid #fecaca;
+  color: var(--danger-text);
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+@media (max-width: 900px) {
+  .metricsGrid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .rafflesGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 600px) {
   .dashboard {
     padding: 1.5rem 1rem 3rem;
+  }
+
+  .metricsGrid {
+    grid-template-columns: 1fr;
   }
 }

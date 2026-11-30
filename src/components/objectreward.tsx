@@ -1,4 +1,4 @@
-import { ChangeEvent } from 'react'
+import { ChangeEvent, useState } from 'react'
 import style from '@/styles/premio.module.css'
 import type { RascunhoRifa } from '@/components/menu'
 
@@ -10,8 +10,8 @@ interface ObjectRewardProps {
 }
 
 /**
- * Subformulário para descrever e selecionar a foto de um prêmio físico (objeto).
- * Gera pré-visualização imediata no navegador; o upload persistente entra na Fase 2.
+ * Subformulário para descrever e enviar a foto de um prêmio físico (objeto).
+ * Faz upload real para POST /api/uploads/prize e persiste a URL retornada no rascunho.
  */
 export default function ObjectReward({
   nomeObjeto,
@@ -19,27 +19,59 @@ export default function ObjectReward({
   nomeArquivo,
   onAtualizar,
 }: ObjectRewardProps) {
-  // Atualiza a pré-visualização da imagem e libera a URL anterior da memória
-  const handleFileSelection = (event: ChangeEvent<HTMLInputElement>) => {
+  const [enviando, setEnviando] = useState(false)
+  const [erroUpload, setErroUpload] = useState('')
+
+  // Converte o arquivo selecionado em base64 e envia para o endpoint autenticado de upload
+  const handleFileSelection = async (event: ChangeEvent<HTMLInputElement>) => {
     const arquivo = event.target.files?.[0]
     if (!arquivo) return
 
-    if (previewUrl) {
-      URL.revokeObjectURL(previewUrl)
+    setErroUpload('')
+    if (arquivo.size > 4 * 1024 * 1024) {
+      setErroUpload('A imagem deve ter no máximo 4 MB.')
+      return
     }
 
-    const novaUrl = URL.createObjectURL(arquivo)
-    onAtualizar({
-      imagemPremioUrl: novaUrl,
-      imagemPremioNome: arquivo.name,
-    })
+    setEnviando(true)
+    try {
+      const dataBase64 = await new Promise<string>((resolve, reject) => {
+        const leitor = new FileReader()
+        leitor.onload = () => resolve(String(leitor.result || ''))
+        leitor.onerror = () => reject(new Error('Falha ao ler arquivo local.'))
+        leitor.readAsDataURL(arquivo)
+      })
+
+      const resposta = await fetch('/api/uploads/prize', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mimeType: arquivo.type,
+          dataBase64,
+        }),
+      })
+
+      const dados = (await resposta.json()) as { url?: string; error?: string }
+      if (!resposta.ok || !dados.url) {
+        setErroUpload(dados.error || 'Não foi possível enviar a imagem.')
+        return
+      }
+
+      onAtualizar({
+        imagemPremioUrl: dados.url,
+        imagemPremioNome: arquivo.name,
+      })
+    } catch {
+      setErroUpload('Erro de conexão ao enviar a imagem do prêmio.')
+    } finally {
+      setEnviando(false)
+      event.target.value = ''
+    }
   }
 
-  // Remove a imagem selecionada e limpa a URL temporária
+  // Limpa a imagem selecionada do rascunho atual
   const handleRemoverImagem = () => {
-    if (previewUrl) {
-      URL.revokeObjectURL(previewUrl)
-    }
+    setErroUpload('')
     onAtualizar({
       imagemPremioUrl: null,
       imagemPremioNome: '',
@@ -65,8 +97,12 @@ export default function ObjectReward({
 
         {!previewUrl ? (
           <label htmlFor="foto_premio" className={style.dropzone}>
-            <strong>Clique para escolher uma imagem do computador</strong>
-            <span>Formatos aceitos: PNG, JPG ou WEBP</span>
+            <strong>
+              {enviando
+                ? 'Enviando imagem para o servidor...'
+                : 'Clique para escolher uma imagem do computador'}
+            </strong>
+            <span>Formatos aceitos: PNG, JPG ou WEBP (até 4 MB)</span>
           </label>
         ) : (
           <div className={style.previewCard}>
@@ -77,8 +113,10 @@ export default function ObjectReward({
               alt="Pré-visualização do prêmio"
             />
             <div className={style.previewMeta}>
-              <strong>{nomeArquivo}</strong>
-              <span className={style.helperText}>Pré-visualização pronta para a página da rifa</span>
+              <strong>{nomeArquivo || 'Imagem do prêmio'}</strong>
+              <span className={style.helperText}>
+                Imagem salva no servidor e pronta para publicação
+              </span>
               <button
                 type="button"
                 className={style.removeBtn}
@@ -90,12 +128,19 @@ export default function ObjectReward({
           </div>
         )}
 
+        {erroUpload && (
+          <p className={style.helperText} style={{ color: 'var(--danger-text)', fontWeight: 600 }}>
+            {erroUpload}
+          </p>
+        )}
+
         <input
           type="file"
           id="foto_premio"
-          accept="image/*"
+          accept="image/png,image/jpeg,image/webp"
           className={style.hiddenInput}
           onChange={handleFileSelection}
+          disabled={enviando}
         />
       </div>
     </div>

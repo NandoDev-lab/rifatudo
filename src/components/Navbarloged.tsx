@@ -10,7 +10,7 @@ interface NavbarLogedProps {
 
 /**
  * Barra de navegação exibida no painel do organizador autenticado.
- * Mostra avatar com inicial do usuário e botão de logout integrado ao Auth.js.
+ * Oferece acesso rápido a Minhas Rifas, Nova Rifa e logout via Auth.js.
  */
 export default function Navbarloged({ nome }: NavbarLogedProps) {
   const nomeExibicao = nome?.trim() || 'Organizador'
@@ -42,16 +42,13 @@ export default function Navbarloged({ nome }: NavbarLogedProps) {
 
         <ul className={style.navLinks}>
           <li>
-            <Link href="/">Início</Link>
+            <Link href="/dashboard">Minhas Rifas</Link>
           </li>
           <li>
-            <Link href="/#preco-unico">Preço único</Link>
+            <Link href="/dashboard/nova-rifa">Nova Rifa</Link>
           </li>
           <li>
-            <Link href="/#planos">Planos</Link>
-          </li>
-          <li>
-            <Link href="/#termos">Termos</Link>
+            <Link href="/">Site Público</Link>
           </li>
         </ul>
 

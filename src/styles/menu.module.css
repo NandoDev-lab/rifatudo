@@ -137,9 +137,105 @@
   transition: transform var(--transition), filter var(--transition);
 }
 
-.nextBtn:hover {
+.nextBtn:hover:not(:disabled) {
   transform: translateY(-1px);
   filter: brightness(1.06);
+}
+
+.nextBtn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.draftBtn {
+  padding: 0.68rem 1.25rem;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--brand-300);
+  background: var(--brand-50);
+  color: var(--brand-800);
+  font-size: 0.9rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color var(--transition), border-color var(--transition);
+}
+
+.draftBtn:hover:not(:disabled) {
+  background: var(--brand-100);
+  border-color: var(--brand-500);
+}
+
+.draftBtn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.feedbackError {
+  margin: 0 2rem 1.25rem;
+  padding: 0.85rem 1.1rem;
+  border-radius: var(--radius-md);
+  background: var(--danger-bg);
+  border: 1px solid #fecaca;
+  color: var(--danger-text);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+/* Tela de confirmação após salvar/publicar a rifa no PostgreSQL */
+.successCard {
+  padding: 2.75rem 2rem;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+}
+
+.successIcon {
+  width: 60px;
+  height: 60px;
+  border-radius: var(--radius-full);
+  background: var(--success-bg);
+  color: var(--success-text);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.8rem;
+  font-weight: 800;
+}
+
+.successCard h2 {
+  font-size: 1.55rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.successCard p {
+  font-size: 0.96rem;
+  color: var(--text-secondary);
+  max-width: 520px;
+}
+
+.linkBox {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  padding: 0.6rem 0.9rem;
+  border-radius: var(--radius-md);
+  background: var(--bg-page);
+  border: 1px solid var(--border-strong);
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--brand-700);
+}
+
+.successActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.75rem;
+  margin-top: 0.5rem;
 }
 
 @media (max-width: 860px) {

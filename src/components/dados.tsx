@@ -1,5 +1,6 @@
 import style from '@/styles/dados.module.css'
 import { TEMAS_DISPONIVEIS } from '@/components/theme'
+import { extrairNomesUnicos } from '@/components/config'
 import type { RascunhoRifa } from '@/components/menu'
 
 interface DadosProps {
@@ -14,6 +15,8 @@ interface DadosProps {
 export default function Dados({ rascunho, onAtualizar }: DadosProps) {
   const temaAtual =
     TEMAS_DISPONIVEIS.find((t) => t.id === rascunho.temaId)?.nome || rascunho.temaId
+
+  const totalNomes = extrairNomesUnicos(rascunho.nomesPersonalizados).length
 
   const resumoPremio =
     rascunho.tipoPremio === 'dinheiro'
@@ -66,16 +69,30 @@ export default function Dados({ rascunho, onAtualizar }: DadosProps) {
         </div>
 
         <div className={style.field}>
-          <label htmlFor="qtd_cotas">Quantidade de cotas</label>
-          <input
-            id="qtd_cotas"
-            type="number"
-            min={10}
-            max={10000}
-            className={style.input}
-            value={rascunho.quantidadeCotas}
-            onChange={(e) => onAtualizar({ quantidadeCotas: e.target.value })}
-          />
+          <label htmlFor="qtd_cotas">
+            {rascunho.tipoCartela === 'nomes'
+              ? 'Quantidade de cotas (pelos nomes cadastrados)'
+              : 'Quantidade de cotas (números)'}
+          </label>
+          {rascunho.tipoCartela === 'nomes' ? (
+            <input
+              id="qtd_cotas"
+              type="text"
+              className={style.input}
+              value={`${totalNomes} nomes configurados na etapa 02`}
+              readOnly
+            />
+          ) : (
+            <input
+              id="qtd_cotas"
+              type="number"
+              min={2}
+              max={10000}
+              className={style.input}
+              value={rascunho.quantidadeCotas}
+              onChange={(e) => onAtualizar({ quantidadeCotas: e.target.value })}
+            />
+          )}
         </div>
 
         {/* Seletor de descoberta: vitrine pública vs link privado */}
@@ -147,7 +164,7 @@ export default function Dados({ rascunho, onAtualizar }: DadosProps) {
 
         {(rascunho.modoPagamento === 'MANUAL' || rascunho.modoPagamento === 'AMBOS') && (
           <div className={`${style.field} ${style.fullWidth}`}>
-            <label htmlFor="chave_pix">Sua chave Pix (para recebimento manual)</label>
+            <label htmlFor="chave_pix">Sua chave Pix (obrigatória para publicação manual)</label>
             <input
               id="chave_pix"
               type="text"
@@ -162,11 +179,14 @@ export default function Dados({ rascunho, onAtualizar }: DadosProps) {
 
       {/* Resumo visual das escolhas feitas nas 4 etapas */}
       <div className={style.summaryBox}>
-        <h3>Resumo do rascunho atual</h3>
+        <h3>Resumo pronto para salvar no banco</h3>
         <div className={style.summaryChips}>
           <span className={style.chip}>Tema: {temaAtual}</span>
           <span className={style.chip}>
-            Cartela: {rascunho.tipoCartela === 'numeros' ? 'Números' : 'Nomes'}
+            Cartela:{' '}
+            {rascunho.tipoCartela === 'numeros'
+              ? `${rascunho.quantidadeCotas || 0} números`
+              : `${totalNomes} nomes`}
           </span>
           <span className={style.chip}>Prêmio: {resumoPremio}</span>
           <span className={style.chip}>
@@ -182,7 +202,8 @@ export default function Dados({ rascunho, onAtualizar }: DadosProps) {
           </span>
         </div>
         <p className={style.note}>
-          A persistência real no PostgreSQL e a publicação do link da rifa serão conectadas nas Fases 1 e 2.
+          Clique em <strong>Salvar rascunho</strong> para guardar sem divulgar ou em{' '}
+          <strong>Publicar rifa</strong> para gerar a cartela ativa imediatamente.
         </p>
       </div>
     </div>

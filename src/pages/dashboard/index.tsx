@@ -1,24 +1,121 @@
+import { useState } from 'react'
 import type { GetServerSideProps } from 'next'
 import Head from 'next/head'
+import Link from 'next/link'
 import { getServerSession } from 'next-auth/next'
 import { authOptions } from '@/server/auth'
+import {
+  listarRifasDoOrganizador,
+  type ResumoRifaOrganizador,
+} from '@/server/services/raffleService'
+import { TEMAS_DISPONIVEIS } from '@/components/theme'
 import Navbarloged from '@/components/Navbarloged'
-import Menu from '@/components/menu'
 import style from '@/styles/dashboard.module.css'
 
 interface DashboardProps {
   nomeUsuario: string
+  rifasIniciais: ResumoRifaOrganizador[]
+}
+
+// Formata valores numéricos em Real Brasileiro (BRL)
+function formatarReal(valor: number): string {
+  return valor.toLocaleString('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+  })
 }
 
 /**
- * Painel protegido do organizador autenticado.
- * Só pode ser acessado com sessão válida verificada no servidor via Auth.js.
+ * Painel principal do organizador (/dashboard).
+ * Exibe métricas consolidadas e todas as rifas persistidas no PostgreSQL,
+ * permitindo publicar, pausar, copiar o link, abrir a página pública ou excluir.
  */
-export default function DashboardPage({ nomeUsuario }: DashboardProps) {
+export default function DashboardPage({
+  nomeUsuario,
+  rifasIniciais,
+}: DashboardProps) {
+  const [rifas, setRifas] = useState<ResumoRifaOrganizador[]>(rifasIniciais)
+  const [copiadoId, setCopiadoId] = useState<string | null>(null)
+  const [ocupadoId, setOcupadoId] = useState<string | null>(null)
+  const [erroAcao, setErroAcao] = useState('')
+
+  // Métricas agregadas calculadas a partir das rifas persistidas
+  const totalRifas = rifas.length
+  const rifasAtivas = rifas.filter((r) => r.status === 'ACTIVE').length
+  const totalCotas = rifas.reduce((acc, r) => acc + r.totalTickets, 0)
+  const receitaTotal = rifas.reduce((acc, r) => acc + r.confirmedRevenue, 0)
+
+  const handleCopiarLink = async (rifa: ResumoRifaOrganizador) => {
+    if (typeof window === 'undefined') return
+    const url = `${window.location.origin}/r/${rifa.slug}`
+    try {
+      await navigator.clipboard.writeText(url)
+      setCopiadoId(rifa.id)
+      setTimeout(() => setCopiadoId(null), 2200)
+    } catch {
+      setErroAcao('Não foi possível copiar automaticamente. Abra a página para copiar o link.')
+    }
+  }
+
+  // Alterna o status da rifa entre Rascunho (DRAFT) e Publicada (ACTIVE)
+  const handleAlternarStatus = async (rifa: ResumoRifaOrganizador) => {
+    setErroAcao('')
+    setOcupadoId(rifa.id)
+    const novoStatus = rifa.status === 'ACTIVE' ? 'DRAFT' : 'ACTIVE'
+
+    try {
+      const resposta = await fetch(`/api/raffles/${rifa.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: novoStatus }),
+      })
+
+      const dados = (await resposta.json()) as { error?: string }
+      if (!resposta.ok) {
+        setErroAcao(dados.error || 'Não foi possível alterar o status da rifa.')
+        return
+      }
+
+      setRifas((lista) =>
+        lista.map((item) =>
+          item.id === rifa.id ? { ...item, status: novoStatus } : item
+        )
+      )
+    } catch {
+      setErroAcao('Erro de conexão ao atualizar a rifa.')
+    } finally {
+      setOcupadoId(null)
+    }
+  }
+
+  // Remove a rifa do PostgreSQL (permitido enquanto não houver cotas pagas)
+  const handleExcluir = async (rifa: ResumoRifaOrganizador) => {
+    setErroAcao('')
+    setOcupadoId(rifa.id)
+
+    try {
+      const resposta = await fetch(`/api/raffles/${rifa.id}`, {
+        method: 'DELETE',
+      })
+
+      const dados = (await resposta.json()) as { error?: string }
+      if (!resposta.ok) {
+        setErroAcao(dados.error || 'Não foi possível excluir a rifa.')
+        return
+      }
+
+      setRifas((lista) => lista.filter((item) => item.id !== rifa.id))
+    } catch {
+      setErroAcao('Erro de conexão ao excluir a rifa.')
+    } finally {
+      setOcupadoId(null)
+    }
+  }
+
   return (
     <>
       <Head>
-        <title>Painel do Organizador — RifaTudo</title>
+        <title>Minhas Rifas — RifaTudo</title>
       </Head>
 
       <div>
@@ -27,34 +124,184 @@ export default function DashboardPage({ nomeUsuario }: DashboardProps) {
         <main className={style.dashboard}>
           <div className={style.pageHeader}>
             <div>
-              <h1 className={style.pageTitle}>Criar nova rifa</h1>
+              <h1 className={style.pageTitle}>Minhas Rifas</h1>
               <p className={style.pageSubtitle}>
-                Personalize o visual, configure a cartela, defina o prêmio e os dados de publicação.
+                Gerencie suas campanhas salvas no banco de dados, compartilhe links e acompanhe as cotas.
               </p>
             </div>
 
-            <span className={style.statusBadge}>
-              <span className={style.statusDot} aria-hidden="true" />
-              Modo rascunho
-            </span>
+            <Link href="/dashboard/nova-rifa" className={style.primaryAction}>
+              + Criar nova rifa
+            </Link>
           </div>
 
-          <section className={style.dashboard_wrapper}>
-            <Menu />
+          {/* Métricas consolidadas do organizador */}
+          <section className={style.metricsGrid} aria-label="Resumo geral">
+            <div className={style.metricCard}>
+              <span className={style.metricLabel}>Rifas criadas</span>
+              <strong className={style.metricValue}>{totalRifas}</strong>
+            </div>
+            <div className={style.metricCard}>
+              <span className={style.metricLabel}>Rifas ativas</span>
+              <strong className={style.metricValue}>{rifasAtivas}</strong>
+            </div>
+            <div className={style.metricCard}>
+              <span className={style.metricLabel}>Cotas geradas</span>
+              <strong className={style.metricValue}>{totalCotas}</strong>
+            </div>
+            <div className={style.metricCard}>
+              <span className={style.metricLabel}>Arrecadação confirmada</span>
+              <strong className={style.metricValue}>{formatarReal(receitaTotal)}</strong>
+            </div>
           </section>
+
+          {erroAcao && (
+            <p className={style.feedbackBanner} role="alert">
+              {erroAcao}
+            </p>
+          )}
+
+          {/* Lista de rifas ou estado vazio */}
+          {rifas.length === 0 ? (
+            <section className={style.emptyState}>
+              <h2>Você ainda não publicou nenhuma rifa</h2>
+              <p>
+                Use nosso assistente em 4 etapas para escolher o tema, definir a cartela
+                de números ou nomes, configurar o prêmio e gerar sua página personalizada.
+              </p>
+              <Link href="/dashboard/nova-rifa" className={style.primaryAction}>
+                Criar minha primeira rifa
+              </Link>
+            </section>
+          ) : (
+            <section className={style.rafflesGrid} aria-label="Lista de rifas">
+              {rifas.map((rifa) => {
+                const imagemTema =
+                  TEMAS_DISPONIVEIS.find((t) => t.id === rifa.themeKey)?.imagem ||
+                  '/images/azulDegrade.jpg'
+                const percentualPago =
+                  rifa.totalTickets > 0
+                    ? Math.round((rifa.counts.paid / rifa.totalTickets) * 100)
+                    : 0
+                const ocupada = ocupadoId === rifa.id
+
+                return (
+                  <article key={rifa.id} className={style.raffleCard}>
+                    <div
+                      className={style.raffleBanner}
+                      style={{ backgroundImage: `url(${imagemTema})` }}
+                    >
+                      <div className={style.pillGroup}>
+                        <span
+                          className={`${style.pill} ${
+                            rifa.status === 'ACTIVE'
+                              ? style.pillActive
+                              : style.pillDraft
+                          }`}
+                        >
+                          {rifa.status === 'ACTIVE'
+                            ? 'Publicada'
+                            : rifa.status === 'COMPLETED'
+                            ? 'Sorteada'
+                            : 'Rascunho'}
+                        </span>
+                        <span className={`${style.pill} ${style.pillNeutral}`}>
+                          {rifa.visibility === 'PUBLIC' ? 'Pública' : 'Privada'}
+                        </span>
+                      </div>
+
+                      <div className={style.pillGroup}>
+                        <span className={`${style.pill} ${style.pillNeutral}`}>
+                          {rifa.boardType === 'NUMBERS' ? 'Números' : 'Nomes'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className={style.raffleBody}>
+                      <h2 className={style.raffleTitle}>{rifa.title}</h2>
+
+                      <div className={style.raffleMeta}>
+                        <span>Cota: {formatarReal(rifa.ticketPrice)}</span>
+                        <span>•</span>
+                        <span>
+                          Prêmio:{' '}
+                          {rifa.prizeType === 'CASH' && rifa.prizeCashValue != null
+                            ? formatarReal(rifa.prizeCashValue)
+                            : rifa.prizeTitle || 'Objeto'}
+                        </span>
+                      </div>
+
+                      <div className={style.progressWrap}>
+                        <div className={style.progressLabels}>
+                          <span>
+                            {rifa.counts.paid} pagas • {rifa.counts.reserved} reservadas •{' '}
+                            {rifa.counts.available} livres
+                          </span>
+                          <span>{percentualPago}%</span>
+                        </div>
+                        <div className={style.progressTrack}>
+                          <div
+                            className={style.progressFill}
+                            style={{ width: `${percentualPago}%` }}
+                          />
+                        </div>
+                      </div>
+
+                      <div className={style.cardActions}>
+                        <Link
+                          href={`/r/${rifa.slug}`}
+                          className={`${style.actionBtn} ${style.actionBtnPrimary}`}
+                        >
+                          Abrir página
+                        </Link>
+
+                        <button
+                          type="button"
+                          className={style.actionBtn}
+                          onClick={() => handleCopiarLink(rifa)}
+                        >
+                          {copiadoId === rifa.id ? 'Copiado!' : 'Copiar link'}
+                        </button>
+
+                        {rifa.status !== 'COMPLETED' && (
+                          <button
+                            type="button"
+                            className={style.actionBtn}
+                            disabled={ocupada}
+                            onClick={() => handleAlternarStatus(rifa)}
+                          >
+                            {rifa.status === 'ACTIVE' ? 'Pausar' : 'Publicar'}
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          className={`${style.actionBtn} ${style.actionBtnDanger}`}
+                          disabled={ocupada}
+                          onClick={() => handleExcluir(rifa)}
+                        >
+                          Excluir
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                )
+              })}
+            </section>
+          )}
         </main>
       </div>
     </>
   )
 }
 
-// Proteção no servidor: redireciona usuários não autenticados para /login
+// Proteção no servidor + carregamento inicial das rifas do organizador direto do PostgreSQL
 export const getServerSideProps: GetServerSideProps<DashboardProps> = async (
   context
 ) => {
   const session = await getServerSession(context.req, context.res, authOptions)
 
-  if (!session?.user) {
+  if (!session?.user?.id) {
     return {
       redirect: {
         destination: '/login',
@@ -63,9 +310,12 @@ export const getServerSideProps: GetServerSideProps<DashboardProps> = async (
     }
   }
 
+  const rifas = await listarRifasDoOrganizador(session.user.id)
+
   return {
     props: {
       nomeUsuario: session.user.name || session.user.email || 'Organizador',
+      rifasIniciais: rifas,
     },
   }
 }
