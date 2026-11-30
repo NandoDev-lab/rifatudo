@@ -46,7 +46,7 @@ export default function Main() {
             </p>
 
             <div className={style.heroActions}>
-              <Link href="/login/login" className={style.primaryBtn}>
+              <Link href="/register" className={style.primaryBtn}>
                 Começar minha rifa
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M5 12h14" />
@@ -276,7 +276,7 @@ export default function Main() {
               <li>✓ Pix manual ou automático</li>
               <li>✓ Sorteador automático animado</li>
             </ul>
-            <Link href="/login/login" className={style.secondaryBtn}>
+            <Link href="/register" className={style.secondaryBtn}>
               Criar rifa avulsa
             </Link>
           </div>
@@ -297,7 +297,7 @@ export default function Main() {
               <li>✓ Baixa automática via Pix com relatórios</li>
               <li>✓ Sorteador animado com certificado público</li>
             </ul>
-            <Link href="/login/login" className={style.primaryBtn}>
+            <Link href="/register" className={style.primaryBtn}>
               Começar no plano Pro
             </Link>
           </div>
@@ -321,7 +321,7 @@ export default function Main() {
             <Link href="#como-funciona">Como funciona</Link>
             <Link href="#preco-unico">Preço único</Link>
             <Link href="#planos">Planos</Link>
-            <Link href="/login/login">Acessar painel</Link>
+            <Link href="/login">Acessar painel</Link>
           </div>
         </div>
       </footer>

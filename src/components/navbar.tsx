@@ -1,12 +1,15 @@
 import Link from 'next/link'
 import Image from 'next/image'
+import { useSession } from 'next-auth/react'
 import style from '@/styles/navbar.module.css'
 
 /**
  * Barra de navegação principal exibida para visitantes.
- * Inclui identidade visual da marca, atalhos para seções e botão de acesso.
+ * Detecta sessão ativa via Auth.js para direcionar diretamente ao painel quando autenticado.
  */
 export default function Navbar() {
+  const { data: session } = useSession()
+
   return (
     <header className={style.header}>
       <nav className={style.navbrand} aria-label="Navegação principal">
@@ -45,12 +48,20 @@ export default function Navbar() {
         </ul>
 
         <div className={style.actions}>
-          <Link href="/login/login" className={style.ghostLink}>
-            Entrar
-          </Link>
-          <Link href="/login/login" className={style.ctaButton}>
-            Criar minha rifa
-          </Link>
+          {session?.user ? (
+            <Link href="/dashboard" className={style.ctaButton}>
+              Ir para o painel
+            </Link>
+          ) : (
+            <>
+              <Link href="/login" className={style.ghostLink}>
+                Entrar
+              </Link>
+              <Link href="/register" className={style.ctaButton}>
+                Criar minha rifa
+              </Link>
+            </>
+          )}
         </div>
       </nav>
     </header>

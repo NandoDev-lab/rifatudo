@@ -1,0 +1,191 @@
+// =============================================================================
+// Schema do Banco de Dados — Plataforma RifaTudo (PostgreSQL + Prisma)
+// Modela usuários, rifas, cotas (números/nomes), pedidos, pagamentos híbridos
+// (Pix manual e automático) e auditoria do sorteador automático animado.
+// =============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Tipo de cartela escolhida pelo organizador
+enum BoardType {
+  NUMBERS // Cartela tradicional de números (ex.: 001 a 100)
+  NAMES   // Cartela de nomes (ex.: chá-rifa)
+}
+
+// Tipo de prêmio oferecido na rifa
+enum PrizeType {
+  CASH   // Prêmio em dinheiro
+  OBJECT // Prêmio físico com imagem
+}
+
+// Regra de descoberta configurada pelo criador da rifa
+enum RaffleVisibility {
+  PUBLIC   // Exibida na vitrine pública da plataforma e acessível via link
+  UNLISTED // Privada/não-listada: acessível apenas para quem tiver o link direto
+}
+
+// Modalidade de recebimento via Pix aceita na rifa
+enum PaymentMode {
+  MANUAL // Participante envia comprovante e organizador aprova manualmente
+  AUTO   // Baixa automática via gateway Pix (QR Code + webhook)
+  BOTH   // Oferece ambas as modalidades no checkout
+}
+
+// Ciclo de vida da rifa
+enum RaffleStatus {
+  DRAFT     // Rascunho ainda não publicado
+  ACTIVE    // Rifa ativa recebendo reservas/pagamentos
+  COMPLETED // Sorteio realizado e ganhador registrado
+  CANCELLED // Rifa cancelada pelo organizador
+}
+
+// Status individual de cada cota da cartela
+enum TicketStatus {
+  AVAILABLE // Disponível para reserva
+  RESERVED  // Reservada temporariamente aguardando pagamento/aprovação
+  PAID      // Confirmada e elegível para o sorteio
+}
+
+// Status de um pedido de compra de uma ou mais cotas
+enum OrderStatus {
+  PENDING           // Pedido criado aguardando pagamento
+  AWAITING_APPROVAL // Comprovante de Pix manual enviado, aguardando aprovação
+  PAID              // Pagamento confirmado
+  EXPIRED           // Reserva expirou sem pagamento
+  REJECTED          // Comprovante recusado ou pagamento cancelado
+}
+
+// Método utilizado no pagamento do pedido
+enum PaymentMethod {
+  MANUAL_PIX // Transferência/Pix manual com comprovante
+  AUTO_PIX   // Cobrança Pix gerada por gateway automático
+}
+
+// Status do registro financeiro do pagamento
+enum PaymentStatus {
+  PENDING   // Aguardando liquidação ou conferência
+  CONFIRMED // Confirmado (manual ou webhook)
+  REJECTED  // Recusado ou estornado
+}
+
+// Conta do organizador (usuário autenticado)
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  phone        String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  raffles Raffle[]
+}
+
+// Rifa criada por um organizador
+model Raffle {
+  id             String           @id @default(cuid())
+  ownerId        String
+  slug           String           @unique
+  title          String
+  description    String?
+  themeKey       String           @default("azulDegrade")
+  boardType      BoardType        @default(NUMBERS)
+  prizeType      PrizeType        @default(CASH)
+  prizeTitle     String?
+  prizeCashValue Decimal?         @db.Decimal(12, 2)
+  prizeImageUrl  String?
+  ticketPrice    Decimal          @db.Decimal(10, 2)
+  totalTickets   Int
+  visibility     RaffleVisibility @default(PUBLIC)
+  paymentMode    PaymentMode      @default(BOTH)
+  manualPixKey   String?
+  rules          Json?            // Lista de até 3 regras opcionais em formato JSON
+  drawDate       DateTime?
+  status         RaffleStatus     @default(DRAFT)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  owner     User       @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  tickets   Ticket[]
+  orders    Order[]
+  drawAudit DrawAudit?
+
+  @@index([ownerId])
+  @@index([visibility, status])
+}
+
+// Cota individual pertencente a uma rifa (número ou nome)
+model Ticket {
+  id            String       @id @default(cuid())
+  raffleId      String
+  orderId       String?
+  code          String       // Ex.: "001", "042" ou "Helena"
+  status        TicketStatus @default(AVAILABLE)
+  reservedUntil DateTime?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  raffle     Raffle     @relation(fields: [raffleId], references: [id], onDelete: Cascade)
+  order      Order?     @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  wonDraw    DrawAudit? @relation("WinnerTicket")
+
+  // Garante unicidade da cota dentro da mesma rifa (evita duplicidade concorrente)
+  @@unique([raffleId, code])
+  @@index([raffleId, status])
+  @@index([orderId])
+}
+
+// Pedido de reserva/compra realizado por um participante
+model Order {
+  id          String      @id @default(cuid())
+  raffleId    String
+  buyerName   String
+  buyerPhone  String
+  buyerEmail  String?
+  totalAmount Decimal     @db.Decimal(12, 2)
+  status      OrderStatus @default(PENDING)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  raffle  Raffle   @relation(fields: [raffleId], references: [id], onDelete: Cascade)
+  tickets Ticket[]
+  payment Payment?
+
+  @@index([raffleId, status])
+}
+
+// Pagamento vinculado a um pedido (suporta Pix manual e automático)
+model Payment {
+  id            String        @id @default(cuid())
+  orderId       String        @unique
+  method        PaymentMethod
+  providerRef   String?       @unique // Identificador externo no gateway (idempotência de webhook)
+  qrCodePayload String?       // Código Pix copia-e-cola
+  receiptUrl    String?       // URL do comprovante enviado no modo Pix manual
+  status        PaymentStatus @default(PENDING)
+  confirmedAt   DateTime?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+}
+
+// Registro de auditoria imutável do sorteio executado no servidor
+model DrawAudit {
+  id             String   @id @default(cuid())
+  raffleId       String   @unique
+  winnerTicketId String   @unique
+  eligibleCount  Int      // Quantidade total de cotas pagas elegíveis no instante do sorteio
+  auditHash      String   // Hash SHA-256 dos dados do sorteio para transparência pública
+  drawnAt        DateTime @default(now())
+
+  raffle       Raffle @relation(fields: [raffleId], references: [id], onDelete: Cascade)
+  winnerTicket Ticket @relation("WinnerTicket", fields: [winnerTicketId], references: [id])
+}

@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import Image from 'next/image'
+import { signOut } from 'next-auth/react'
 import style from '@/styles/navbar.module.css'
 
 // Propriedades esperadas pela barra de navegação do usuário autenticado
@@ -9,16 +10,21 @@ interface NavbarLogedProps {
 
 /**
  * Barra de navegação exibida no painel do organizador autenticado.
- * Mostra avatar com inicial do usuário, atalhos e ação de saída.
+ * Mostra avatar com inicial do usuário e botão de logout integrado ao Auth.js.
  */
 export default function Navbarloged({ nome }: NavbarLogedProps) {
   const nomeExibicao = nome?.trim() || 'Organizador'
   const inicial = nomeExibicao.charAt(0).toUpperCase()
 
+  // Encerra a sessão de forma segura e redireciona para a página inicial
+  const handleSair = () => {
+    void signOut({ callbackUrl: '/' })
+  }
+
   return (
     <header className={style.header}>
       <nav className={style.navbrand} aria-label="Navegação do painel">
-        <Link href="/" className={style.brand}>
+        <Link href="/dashboard" className={style.brand}>
           <span className={style.logoBox}>
             <Image
               className={style.logo}
@@ -57,9 +63,9 @@ export default function Navbarloged({ nome }: NavbarLogedProps) {
             <span>Olá, {nomeExibicao}</span>
           </span>
 
-          <Link href="/" className={style.logoutLink}>
+          <button type="button" onClick={handleSair} className={style.logoutLink}>
             Sair
-          </Link>
+          </button>
         </div>
       </nav>
     </header>

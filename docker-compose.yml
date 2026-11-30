@@ -1,0 +1,27 @@
+# ==============================================================================
+# Docker Compose — Infraestrutura Local do RifaTudo
+# Sobe o banco PostgreSQL 16 com volume persistente para desenvolvimento local.
+# Em produção, basta apontar DATABASE_URL para o banco gerenciado em nuvem.
+# ==============================================================================
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: rifatudo-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-rifatudo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-rifatudo_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-rifatudo}
+    ports:
+      - "5432:5432"
+    volumes:
+      - rifatudo_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-rifatudo} -d ${POSTGRES_DB:-rifatudo}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  rifatudo_pgdata:

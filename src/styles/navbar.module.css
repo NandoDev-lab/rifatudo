@@ -160,6 +160,7 @@
   color: var(--text-secondary);
   font-size: 0.88rem;
   font-weight: 600;
+  cursor: pointer;
   transition: border-color var(--transition), color var(--transition), background-color var(--transition);
 }
 
