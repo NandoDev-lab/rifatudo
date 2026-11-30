@@ -99,18 +99,14 @@ export default function RegisterPage() {
           {/* Painel institucional lateral */}
           <aside className={style.brandPanel}>
             <div className={style.brandTop}>
-              <div className={style.logoFrame}>
-                <Image
-                  src="/images/RifaTudo.png"
-                  width={64}
-                  height={64}
-                  alt="Logo RifaTudo"
-                  priority
-                />
-              </div>
-              <span className={style.brandName}>
-                Rifa<span>Tudo</span>
-              </span>
+              <Image
+                className={style.brandLogo}
+                src="/images/RifaTudo.png"
+                width={220}
+                height={110}
+                alt="RifaTudo — Rifas Online"
+                priority
+              />
             </div>
 
             <div className={style.brandCopy}>

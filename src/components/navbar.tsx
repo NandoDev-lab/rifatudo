@@ -13,20 +13,15 @@ export default function Navbar() {
   return (
     <header className={style.header}>
       <nav className={style.navbrand} aria-label="Navegação principal">
-        <Link href="/" className={style.brand}>
-          <span className={style.logoBox}>
-            <Image
-              className={style.logo}
-              src="/images/RifaTudo.png"
-              width={48}
-              height={48}
-              alt="Logo RifaTudo"
-              priority
-            />
-          </span>
-          <span>
-            Rifa<span className={style.brandAccent}>Tudo</span>
-          </span>
+        <Link href="/" className={style.brand} aria-label="RifaTudo — Página Inicial">
+          <Image
+            className={style.logo}
+            src="/images/RifaTudo.png"
+            width={160}
+            height={80}
+            alt="RifaTudo — Rifas Online"
+            priority
+          />
         </Link>
 
         <ul className={style.navLinks}>

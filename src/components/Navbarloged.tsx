@@ -24,20 +24,15 @@ export default function Navbarloged({ nome }: NavbarLogedProps) {
   return (
     <header className={style.header}>
       <nav className={style.navbrand} aria-label="Navegação do painel">
-        <Link href="/dashboard" className={style.brand}>
-          <span className={style.logoBox}>
-            <Image
-              className={style.logo}
-              src="/images/RifaTudo.png"
-              width={48}
-              height={48}
-              alt="Logo RifaTudo"
-              priority
-            />
-          </span>
-          <span>
-            Rifa<span className={style.brandAccent}>Tudo</span>
-          </span>
+        <Link href="/dashboard" className={style.brand} aria-label="RifaTudo — Painel do Organizador">
+          <Image
+            className={style.logo}
+            src="/images/RifaTudo.png"
+            width={160}
+            height={80}
+            alt="RifaTudo — Rifas Online"
+            priority
+          />
         </Link>
 
         <ul className={style.navLinks}>
