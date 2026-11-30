@@ -69,13 +69,14 @@ export default function RafflePublicPage({
     TEMAS_DISPONIVEIS.find((t) => t.id === raffle.themeKey)?.imagem ||
     '/images/azulDegrade.jpg'
 
-  // Recarrega o estado da cartela no servidor (expirando pré-compras > 5 minutos automaticamente)
+  // Recarrega o estado da cartela no servidor sem cache (expirando pré-compras > 5 minutos)
   const atualizarCartela = useCallback(async () => {
     if (raffle.status === 'DRAFT') return
     setAtualizando(true)
     try {
       const resposta = await fetch(
-        `/api/public/raffles/${encodeURIComponent(raffle.slug)}/board`
+        `/api/public/raffles/${encodeURIComponent(raffle.slug)}/board?t=${Date.now()}`,
+        { cache: 'no-store' }
       )
       const dados = (await resposta.json()) as { tickets?: CotaPublicaView[] }
       if (resposta.ok && dados.tickets) {
@@ -86,14 +87,51 @@ export default function RafflePublicPage({
     }
   }, [raffle.slug, raffle.status])
 
-  // Atualiza automaticamente a cartela a cada 15 segundos para refletir pré-compras e expirações
+  // Atualiza a cartela periodicamente e imediatamente ao retornar para a aba do navegador
   useEffect(() => {
     if (raffle.status !== 'ACTIVE') return
+
     const intervalo = setInterval(() => {
       void atualizarCartela()
-    }, 15000)
-    return () => clearInterval(intervalo)
+    }, 10000)
+
+    const aoFocarAba = () => {
+      if (document.visibilityState === 'visible') {
+        void atualizarCartela()
+      }
+    }
+
+    document.addEventListener('visibilitychange', aoFocarAba)
+    window.addEventListener('focus', aoFocarAba)
+
+    return () => {
+      clearInterval(intervalo)
+      document.removeEventListener('visibilitychange', aoFocarAba)
+      window.removeEventListener('focus', aoFocarAba)
+    }
   }, [atualizarCartela, raffle.status])
+
+  // Agenda atualização exata para o instante em que a próxima pré-compra de 5 minutos vencer
+  useEffect(() => {
+    if (raffle.status !== 'ACTIVE') return
+
+    const prazosAtivos = tickets
+      .filter((t) => t.status === 'RESERVED' && t.reservedUntil)
+      .map((t) => new Date(t.reservedUntil as string).getTime())
+      .filter((ms) => Number.isFinite(ms))
+
+    if (prazosAtivos.length === 0) return
+
+    const proximoVencimento = Math.min(...prazosAtivos)
+    // Adiciona folga de 800ms para garantir que o relógio do servidor já ultrapassou expiresAt
+    const atrasoMs = Math.max(800, proximoVencimento - Date.now() + 800)
+
+    const timer = setTimeout(() => {
+      void atualizarCartela()
+    }, atrasoMs)
+
+    return () => clearTimeout(timer)
+  }, [tickets, atualizarCartela, raffle.status])
 
   const livres = tickets.filter((t) => t.status === 'AVAILABLE').length
   const preCompra = tickets.filter((t) => t.status === 'RESERVED').length
@@ -347,7 +385,10 @@ export default function RafflePublicPage({
             raffleTitle={raffle.title}
             ticketPrice={raffle.ticketPrice}
             selectedTicket={cotaSelecionada}
-            onClose={() => setCotaSelecionada(null)}
+            onClose={() => {
+              setCotaSelecionada(null)
+              void atualizarCartela()
+            }}
             onBoardUpdated={atualizarCartela}
           />
         )}

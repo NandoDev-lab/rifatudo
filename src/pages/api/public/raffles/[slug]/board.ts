@@ -16,6 +16,10 @@ export default async function handler(
     return res.status(405).json({ error: 'Método não permitido.' })
   }
 
+  // Desabilita cache HTTP para garantir que expirações de 5 minutos reflitam imediatamente na tela
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate')
+  res.setHeader('Pragma', 'no-cache')
+
   const slug = Array.isArray(req.query.slug) ? req.query.slug[0] : req.query.slug
   if (!slug) {
     return res.status(400).json({ error: 'Slug da rifa não informado.' })

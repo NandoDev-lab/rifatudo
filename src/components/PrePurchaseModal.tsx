@@ -131,14 +131,22 @@ export default function PrePurchaseModal({
 
       if (restante <= 0) {
         setStatusPedido('EXPIRED')
-        void onBoardUpdated()
       }
     }
 
     atualizarTempo()
     const intervalo = setInterval(atualizarTempo, 1000)
     return () => clearInterval(intervalo)
-  }, [pedido, statusPedido, onBoardUpdated])
+  }, [pedido, statusPedido])
+
+  // Ao expirar no modal, aguarda 900ms para garantir virada no servidor e atualiza a cartela
+  useEffect(() => {
+    if (statusPedido !== 'EXPIRED') return
+    const timer = setTimeout(() => {
+      void onBoardUpdated()
+    }, 900)
+    return () => clearTimeout(timer)
+  }, [statusPedido, onBoardUpdated])
 
   // Submete os dados do comprador para registrar pré-compra de 5 minutos
   const handleConfirmarPreCompra = async (event: FormEvent<HTMLFormElement>) => {

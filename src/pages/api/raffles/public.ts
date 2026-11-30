@@ -16,6 +16,9 @@ export default async function handler(
     return res.status(405).json({ error: 'Método não permitido.' })
   }
 
+  // Garante contagens atualizadas da vitrine sem cache obsoleto
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate')
+
   const search = Array.isArray(req.query.search)
     ? req.query.search[0]
     : req.query.search

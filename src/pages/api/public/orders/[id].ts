@@ -16,6 +16,9 @@ export default async function handler(
     return res.status(405).json({ error: 'Método não permitido.' })
   }
 
+  // Evita cache de status de pedido durante contagem regressiva de 5 minutos
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate')
+
   const orderId = Array.isArray(req.query.id) ? req.query.id[0] : req.query.id
   if (!orderId) {
     return res.status(400).json({ error: 'ID do pedido não informado.' })

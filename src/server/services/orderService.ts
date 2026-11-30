@@ -1,4 +1,4 @@
-import { OrderStatus, Prisma, TicketStatus } from '@prisma/client'
+import { OrderStatus, PaymentStatus, Prisma, TicketStatus } from '@prisma/client'
 import { prisma } from '@/server/db'
 
 // Prazo máximo de validade de uma pré-compra sem pagamento: 5 minutos
@@ -42,17 +42,35 @@ export async function sincronizarExpiracoesRifa(raffleId: string): Promise<void>
   const agora = new Date()
 
   await prisma.$transaction(async (tx) => {
-    // 1. Expira todos os pedidos pendentes cujo prazo de 5 minutos venceu
-    const expirados = await tx.order.updateMany({
+    // 1. Localiza e expira todos os pedidos pendentes cujo prazo de 5 minutos venceu
+    const pedidosVencidos = await tx.order.findMany({
       where: {
         raffleId,
         status: OrderStatus.PENDING,
         expiresAt: { lte: agora },
       },
-      data: {
-        status: OrderStatus.EXPIRED,
-      },
+      select: { id: true },
     })
+
+    const idsVencidos = pedidosVencidos.map((p) => p.id)
+
+    if (idsVencidos.length > 0) {
+      await tx.order.updateMany({
+        where: { id: { in: idsVencidos } },
+        data: { status: OrderStatus.EXPIRED },
+      })
+
+      // Encerra também eventuais cobranças Pix pendentes vinculadas aos pedidos expirados
+      await tx.payment.updateMany({
+        where: {
+          orderId: { in: idsVencidos },
+          status: PaymentStatus.PENDING,
+        },
+        data: { status: PaymentStatus.REJECTED },
+      })
+    }
+
+    const expirados = { count: idsVencidos.length }
 
     // 2. Verifica cotas em pré-compra (RESERVED) para liberar as que não têm mais interessados ativos
     const cotasEmPreCompra = await tx.ticket.findMany({
