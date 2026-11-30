@@ -1,0 +1,45 @@
+/* Estilos dos formulários de prêmio (dinheiro e objeto) */
+.reward{
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    width: 60%;
+    border: 1px solid ;
+    margin-top: 5px ;
+}
+.reward label{
+    margin-top: 10px;
+    margin-bottom: 5px;
+}
+.cashReward{
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: 250px;
+    margin-top: 10px;
+    margin-bottom: 20px;
+}
+.cashReward label{
+    font-size: larger;
+}
+.cashReward input{
+    width: 100%;
+}
+.object{
+    display: flex;
+    flex-direction: column;
+    margin-top: 10px;
+    margin-bottom: 20px;
+}
+
+
+.button{
+    width: 200px;
+    height: 40px;
+}
+.premio{
+    width: 200px;
+    height: 200px;
+    border: 1px solid ;
+}

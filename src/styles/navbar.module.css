@@ -1,0 +1,44 @@
+/* Estilos da barra de navegação principal e autenticada */
+.navbrand{
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background-color: blueviolet;
+}
+.logo{
+    margin-left: 20px;  
+}
+
+.navbrand ul {
+    display: flex;
+    justify-content: space-around;
+    margin-left: 100px;
+    align-items: center;
+    background-color: blueviolet;
+}
+.navbrand ul li{
+   display: flex;
+   margin: 20px 40px;
+   list-style: none;
+   background-color: blueviolet;
+}
+.navbrand ul li a{
+    color: black;
+    text-shadow: 1px 1px rgb(121, 4, 150);
+    text-decoration: none;
+    background-color: blueviolet;
+    font-size: 30px;
+    font-weight: bolder;
+}
+ 
+ .navbrand button{   
+    padding: 5px;
+    margin-right: 20px;
+    border-radius: 10px;
+    font-size: 20px;
+ }
+ .navbrand button a{
+    text-decoration: none;
+    font-family: Arial;
+    font-weight: bolder;
+ }
