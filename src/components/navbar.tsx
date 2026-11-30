@@ -34,16 +34,16 @@ export default function Navbar() {
             <Link href="/">Início</Link>
           </li>
           <li>
-            <Link href="#como-funciona">Como funciona</Link>
+            <Link href="/rifas">Vitrine de Rifas</Link>
           </li>
           <li>
-            <Link href="#preco-unico">Preço único</Link>
+            <Link href="/#como-funciona">Como funciona</Link>
           </li>
           <li>
-            <Link href="#planos">Planos</Link>
+            <Link href="/#preco-unico">Preço único</Link>
           </li>
           <li>
-            <Link href="#termos">Termos</Link>
+            <Link href="/#planos">Planos</Link>
           </li>
         </ul>
 

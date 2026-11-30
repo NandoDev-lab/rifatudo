@@ -54,8 +54,8 @@ export default function Main() {
                 </svg>
               </Link>
 
-              <Link href="#como-funciona" className={style.secondaryBtn}>
-                Ver como funciona
+              <Link href="/rifas" className={style.secondaryBtn}>
+                Explorar vitrine de rifas
               </Link>
             </div>
 

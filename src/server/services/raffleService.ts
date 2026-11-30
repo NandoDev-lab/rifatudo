@@ -8,6 +8,7 @@ import {
   RaffleVisibility,
 } from '@prisma/client'
 import { prisma } from '@/server/db'
+import { sincronizarExpiracoesRifa } from '@/server/services/orderService'
 
 // Dados já validados para criação de uma nova rifa no banco de dados
 export interface CriarRifaInput {
@@ -55,6 +56,125 @@ export interface ResumoRifaOrganizador {
     paid: number
   }
   confirmedRevenue: number
+}
+
+// Item serializável exibido na Vitrine Pública (/rifas)
+export interface ResumoRifaVitrine {
+  id: string
+  slug: string
+  title: string
+  description: string | null
+  themeKey: string
+  boardType: BoardType
+  prizeType: PrizeType
+  prizeTitle: string | null
+  prizeCashValue: number | null
+  prizeImageUrl: string | null
+  ticketPrice: number
+  totalTickets: number
+  paymentMode: PaymentMode
+  drawDate: string | null
+  ownerName: string
+  counts: {
+    available: number
+    reserved: number
+    paid: number
+  }
+}
+
+export interface FiltrosVitrine {
+  search?: string
+  boardType?: BoardType
+  prizeType?: PrizeType
+}
+
+/**
+ * Lista todas as rifas ativas com visibilidade PUBLIC para a Vitrine Pública (/rifas).
+ * Rifas configuradas como UNLISTED (privadas por link) ou DRAFT nunca aparecem aqui.
+ */
+export async function listarRifasPublicas(
+  filtros: FiltrosVitrine = {}
+): Promise<ResumoRifaVitrine[]> {
+  const termo = filtros.search?.trim()
+
+  const where: Prisma.RaffleWhereInput = {
+    visibility: RaffleVisibility.PUBLIC,
+    status: RaffleStatus.ACTIVE,
+    ...(filtros.boardType ? { boardType: filtros.boardType } : {}),
+    ...(filtros.prizeType ? { prizeType: filtros.prizeType } : {}),
+    ...(termo
+      ? {
+          OR: [
+            { title: { contains: termo, mode: 'insensitive' } },
+            { description: { contains: termo, mode: 'insensitive' } },
+            { prizeTitle: { contains: termo, mode: 'insensitive' } },
+          ],
+        }
+      : {}),
+  }
+
+  const rifas = await prisma.raffle.findMany({
+    where,
+    orderBy: { createdAt: 'desc' },
+    include: {
+      owner: { select: { name: true } },
+    },
+    take: 48,
+  })
+
+  if (rifas.length === 0) {
+    return []
+  }
+
+  // Sincroniza eventuais pré-compras expiradas antes de calcular contagens da vitrine
+  await Promise.all(rifas.map((r) => sincronizarExpiracoesRifa(r.id)))
+
+  const agrupamento = await prisma.ticket.groupBy({
+    by: ['raffleId', 'status'],
+    where: { raffleId: { in: rifas.map((r) => r.id) } },
+    _count: { _all: true },
+  })
+
+  const mapaContagens = new Map<
+    string,
+    { available: number; reserved: number; paid: number }
+  >()
+
+  for (const item of agrupamento) {
+    const atual = mapaContagens.get(item.raffleId) ?? {
+      available: 0,
+      reserved: 0,
+      paid: 0,
+    }
+    if (item.status === 'AVAILABLE') atual.available = item._count._all
+    if (item.status === 'RESERVED') atual.reserved = item._count._all
+    if (item.status === 'PAID') atual.paid = item._count._all
+    mapaContagens.set(item.raffleId, atual)
+  }
+
+  return rifas.map((rifa) => ({
+    id: rifa.id,
+    slug: rifa.slug,
+    title: rifa.title,
+    description: rifa.description,
+    themeKey: rifa.themeKey,
+    boardType: rifa.boardType,
+    prizeType: rifa.prizeType,
+    prizeTitle: rifa.prizeTitle,
+    prizeCashValue:
+      rifa.prizeCashValue != null ? Number(rifa.prizeCashValue) : null,
+    prizeImageUrl: rifa.prizeImageUrl,
+    ticketPrice: Number(rifa.ticketPrice),
+    totalTickets: rifa.totalTickets,
+    paymentMode: rifa.paymentMode,
+    drawDate: rifa.drawDate ? rifa.drawDate.toISOString() : null,
+    ownerName: rifa.owner.name,
+    counts: mapaContagens.get(rifa.id) ?? {
+      available: rifa.totalTickets,
+      reserved: 0,
+      paid: 0,
+    },
+  }))
 }
 
 /**
@@ -183,6 +303,13 @@ export async function listarRifasDoOrganizador(
   if (rifas.length === 0) {
     return []
   }
+
+  // Sincroniza pré-compras expiradas das rifas ativas do organizador antes das contagens
+  await Promise.all(
+    rifas
+      .filter((r) => r.status === RaffleStatus.ACTIVE)
+      .map((r) => sincronizarExpiracoesRifa(r.id))
+  )
 
   // Agrupa a contagem de cotas por (raffleId, status) em uma única consulta SQL
   const agrupamento = await prisma.ticket.groupBy({

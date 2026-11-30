@@ -48,7 +48,7 @@ export default function Navbarloged({ nome }: NavbarLogedProps) {
             <Link href="/dashboard/nova-rifa">Nova Rifa</Link>
           </li>
           <li>
-            <Link href="/">Site Público</Link>
+            <Link href="/rifas">Vitrine Pública</Link>
           </li>
         </ul>
 

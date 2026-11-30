@@ -1,17 +1,19 @@
+import { useCallback, useEffect, useState } from 'react'
 import type { GetServerSideProps } from 'next'
 import Head from 'next/head'
 import { getServerSession } from 'next-auth/next'
 import { prisma } from '@/server/db'
 import { authOptions } from '@/server/auth'
+import {
+  obterCartelaPublica,
+  type CotaPublicaView,
+} from '@/server/services/orderService'
 import { TEMAS_DISPONIVEIS } from '@/components/theme'
 import Navbar from '@/components/navbar'
+import PrePurchaseModal from '@/components/PrePurchaseModal'
 import style from '@/styles/rafflePublic.module.css'
 
-interface TicketView {
-  id: string
-  code: string
-  status: 'AVAILABLE' | 'RESERVED' | 'PAID'
-}
+type FiltroStatus = 'ALL' | 'AVAILABLE' | 'RESERVED' | 'PAID'
 
 interface RafflePublicProps {
   isOwnerPreview: boolean
@@ -35,7 +37,7 @@ interface RafflePublicProps {
     status: string
     ownerName: string
   }
-  tickets: TicketView[]
+  initialTickets: CotaPublicaView[]
 }
 
 function formatarReal(valor: number): string {
@@ -46,26 +48,77 @@ function formatarReal(valor: number): string {
 }
 
 /**
- * Página da rifa (/r/[slug]) carregada diretamente do PostgreSQL.
- * Exibe tema personalizado, prêmio, regras e a cartela real de números ou nomes.
- * A seleção/reserva interativa e o pagamento Pix serão adicionados nas Fases 3 e 4.
+ * Página da rifa (/r/[slug]) com cartela interativa conectada ao PostgreSQL.
+ * Permite que qualquer usuário (cadastrado ou visitante) clique em cotas livres
+ * ou em pré-compra para abrir o modal de pré-compra com validade de 5 minutos.
  */
 export default function RafflePublicPage({
   isOwnerPreview,
   raffle,
-  tickets,
+  initialTickets,
 }: RafflePublicProps) {
+  const [tickets, setTickets] = useState<CotaPublicaView[]>(initialTickets)
+  const [filtroStatus, setFiltroStatus] = useState<FiltroStatus>('ALL')
+  const [buscaCota, setBuscaCota] = useState('')
+  const [cotaSelecionada, setCotaSelecionada] = useState<CotaPublicaView | null>(
+    null
+  )
+  const [atualizando, setAtualizando] = useState(false)
+
   const imagemTema =
     TEMAS_DISPONIVEIS.find((t) => t.id === raffle.themeKey)?.imagem ||
     '/images/azulDegrade.jpg'
 
+  // Recarrega o estado da cartela no servidor (expirando pré-compras > 5 minutos automaticamente)
+  const atualizarCartela = useCallback(async () => {
+    if (raffle.status === 'DRAFT') return
+    setAtualizando(true)
+    try {
+      const resposta = await fetch(
+        `/api/public/raffles/${encodeURIComponent(raffle.slug)}/board`
+      )
+      const dados = (await resposta.json()) as { tickets?: CotaPublicaView[] }
+      if (resposta.ok && dados.tickets) {
+        setTickets(dados.tickets)
+      }
+    } finally {
+      setAtualizando(false)
+    }
+  }, [raffle.slug, raffle.status])
+
+  // Atualiza automaticamente a cartela a cada 15 segundos para refletir pré-compras e expirações
+  useEffect(() => {
+    if (raffle.status !== 'ACTIVE') return
+    const intervalo = setInterval(() => {
+      void atualizarCartela()
+    }, 15000)
+    return () => clearInterval(intervalo)
+  }, [atualizarCartela, raffle.status])
+
   const livres = tickets.filter((t) => t.status === 'AVAILABLE').length
-  const reservadas = tickets.filter((t) => t.status === 'RESERVED').length
+  const preCompra = tickets.filter((t) => t.status === 'RESERVED').length
   const pagas = tickets.filter((t) => t.status === 'PAID').length
+
+  const cotasFiltradas = tickets.filter((ticket) => {
+    if (filtroStatus !== 'ALL' && ticket.status !== filtroStatus) return false
+    if (
+      buscaCota.trim() &&
+      !ticket.code.toLowerCase().includes(buscaCota.trim().toLowerCase())
+    ) {
+      return false
+    }
+    return true
+  })
 
   const dataFormatada = raffle.drawDate
     ? new Date(raffle.drawDate).toLocaleDateString('pt-BR', { timeZone: 'UTC' })
     : 'A definir'
+
+  // Abre o modal de pré-compra para qualquer cota disponível ou já em pré-compra
+  const handleCliqueCota = (ticket: CotaPublicaView) => {
+    if (raffle.status !== 'ACTIVE' || ticket.status === 'PAID') return
+    setCotaSelecionada(ticket)
+  }
 
   return (
     <>
@@ -78,7 +131,7 @@ export default function RafflePublicPage({
 
         {isOwnerPreview && (
           <div className={style.draftBanner}>
-            Prévia de Rascunho — apenas você (organizador) consegue visualizar esta página até publicá-la no painel.
+            Prévia de Rascunho — publique a rifa no seu painel para liberar a pré-compra aos participantes.
           </div>
         )}
 
@@ -149,7 +202,7 @@ export default function RafflePublicPage({
           </div>
         </section>
 
-        {/* Conteúdo: regras + cartela real do banco */}
+        {/* Conteúdo: regras + cartela interativa */}
         <main className={style.container}>
           {raffle.rules.length > 0 && (
             <section className={style.card}>
@@ -164,7 +217,7 @@ export default function RafflePublicPage({
 
           <section className={style.card}>
             <div className={style.boardHeader}>
-              <h2>Cartela ({raffle.totalTickets} cotas)</h2>
+              <h2>Escolha seu {raffle.boardType === 'NUMBERS' ? 'número' : 'nome'}</h2>
 
               <div className={style.legend}>
                 <span className={style.legendItem}>
@@ -173,15 +226,64 @@ export default function RafflePublicPage({
                 </span>
                 <span className={style.legendItem}>
                   <i className={`${style.dot} ${style.dotReserved}`} />
-                  Reservadas ({reservadas})
+                  Pré-compra ({preCompra})
                 </span>
                 <span className={style.legendItem}>
                   <i className={`${style.dot} ${style.dotPaid}`} />
                   Pagas ({pagas})
                 </span>
+
+                {raffle.status === 'ACTIVE' && (
+                  <button
+                    type="button"
+                    className={style.refreshBtn}
+                    onClick={() => void atualizarCartela()}
+                    disabled={atualizando}
+                  >
+                    {atualizando ? 'Atualizando...' : 'Atualizar'}
+                  </button>
+                )}
               </div>
             </div>
 
+            {/* Filtros de status e busca rápida na cartela */}
+            <div className={style.boardTools}>
+              <div className={style.filterTabs}>
+                {(
+                  [
+                    ['ALL', `Todas (${tickets.length})`],
+                    ['AVAILABLE', `Disponíveis (${livres})`],
+                    ['RESERVED', `Pré-compra (${preCompra})`],
+                    ['PAID', `Pagas (${pagas})`],
+                  ] as Array<[FiltroStatus, string]>
+                ).map(([chave, rotulo]) => (
+                  <button
+                    key={chave}
+                    type="button"
+                    className={`${style.filterTab} ${
+                      filtroStatus === chave ? style.filterTabActive : ''
+                    }`}
+                    onClick={() => setFiltroStatus(chave)}
+                  >
+                    {rotulo}
+                  </button>
+                ))}
+              </div>
+
+              <input
+                type="search"
+                className={style.searchInput}
+                value={buscaCota}
+                onChange={(e) => setBuscaCota(e.target.value)}
+                placeholder={
+                  raffle.boardType === 'NUMBERS'
+                    ? 'Buscar número...'
+                    : 'Buscar nome...'
+                }
+              />
+            </div>
+
+            {/* Grade interativa de cotas */}
             <div
               className={
                 raffle.boardType === 'NUMBERS'
@@ -189,7 +291,7 @@ export default function RafflePublicPage({
                   : style.ticketsGridNames
               }
             >
-              {tickets.map((ticket) => {
+              {cotasFiltradas.map((ticket) => {
                 const classeStatus =
                   ticket.status === 'PAID'
                     ? style.ticketPaid
@@ -197,22 +299,58 @@ export default function RafflePublicPage({
                     ? style.ticketReserved
                     : style.ticketAvailable
 
+                const desabilitada =
+                  raffle.status !== 'ACTIVE' || ticket.status === 'PAID'
+
                 return (
-                  <div
+                  <button
                     key={ticket.id}
+                    type="button"
+                    disabled={desabilitada}
+                    onClick={() => handleCliqueCota(ticket)}
                     className={`${style.ticket} ${classeStatus}`}
+                    title={
+                      ticket.status === 'PAID'
+                        ? `Confirmado por ${ticket.confirmedBuyerName || 'Participante'}`
+                        : ticket.status === 'RESERVED'
+                        ? `Em pré-compra (${ticket.prePurchaseCount} interessado(s)) — clique para participar`
+                        : 'Disponível — clique para iniciar pré-compra'
+                    }
                   >
-                    {ticket.code}
-                  </div>
+                    <span>{ticket.code}</span>
+                    {ticket.status === 'PAID' && ticket.confirmedBuyerName && (
+                      <span className={style.ticketSub}>{ticket.confirmedBuyerName}</span>
+                    )}
+                    {ticket.status === 'RESERVED' && (
+                      <span className={style.ticketSub}>
+                        Pré-compra ({ticket.prePurchaseCount})
+                      </span>
+                    )}
+                  </button>
                 )
               })}
             </div>
 
             <p className={style.phaseHint}>
-              Cartela carregada diretamente do PostgreSQL. A reserva interativa de cotas, vitrine pública (/rifas) e checkout Pix serão habilitados nas Fases 3 e 4.
+              Como funciona: clique em qualquer cota <strong>Disponível</strong> ou em{' '}
+              <strong>Pré-compra</strong> para preencher seus dados. A pré-compra dura{' '}
+              <strong>5 minutos</strong> e quem concluir o pagamento primeiro garante a cota
+              definitivamente!
             </p>
           </section>
         </main>
+
+        {/* Modal de Pré-compra */}
+        {cotaSelecionada && (
+          <PrePurchaseModal
+            raffleSlug={raffle.slug}
+            raffleTitle={raffle.title}
+            ticketPrice={raffle.ticketPrice}
+            selectedTicket={cotaSelecionada}
+            onClose={() => setCotaSelecionada(null)}
+            onBoardUpdated={atualizarCartela}
+          />
+        )}
       </div>
     </>
   )
@@ -233,10 +371,6 @@ export const getServerSideProps: GetServerSideProps<RafflePublicProps> = async (
     where: { slug },
     include: {
       owner: { select: { id: true, name: true } },
-      tickets: {
-        orderBy: { code: 'asc' },
-        select: { id: true, code: true, status: true },
-      },
     },
   })
 
@@ -253,6 +387,8 @@ export const getServerSideProps: GetServerSideProps<RafflePublicProps> = async (
     }
     isOwnerPreview = true
   }
+
+  const cotas = await obterCartelaPublica(rifa.id)
 
   const regras = Array.isArray(rifa.rules)
     ? rifa.rules.filter((item): item is string => typeof item === 'string')
@@ -282,7 +418,7 @@ export const getServerSideProps: GetServerSideProps<RafflePublicProps> = async (
         status: rifa.status,
         ownerName: rifa.owner.name,
       },
-      tickets: rifa.tickets,
+      initialTickets: cotas,
     },
   }
 }
