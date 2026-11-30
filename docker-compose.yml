@@ -1,7 +1,9 @@
 # ==============================================================================
 # Docker Compose — Infraestrutura Local do RifaTudo
-# Sobe o banco PostgreSQL 16 com volume persistente para desenvolvimento local.
-# Em produção, basta apontar DATABASE_URL para o banco gerenciado em nuvem.
+# - postgres: Banco PostgreSQL 16 com volume persistente (porta 5432).
+# - mailpit: Servidor SMTP local + caixa de entrada web em http://localhost:8025
+#   para testar e visualizar todos os e-mails imediatos e agendados em tempo real.
+# Em produção, basta trocar DATABASE_URL e SMTP_* no .env.
 # ==============================================================================
 
 services:
@@ -22,6 +24,14 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: rifatudo-mailpit
+    restart: unless-stopped
+    ports:
+      - "1025:1025" # Porta SMTP local
+      - "8025:8025" # Interface Web da caixa de entrada (http://localhost:8025)
 
 volumes:
   rifatudo_pgdata:

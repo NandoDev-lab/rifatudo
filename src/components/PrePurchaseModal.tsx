@@ -166,6 +166,11 @@ export default function PrePurchaseModal({
       return
     }
 
+    if (!buyerEmail.trim() || !buyerEmail.includes('@')) {
+      setErro('Informe um e-mail válido para receber o comprovante da cota e o aviso do sorteio.')
+      return
+    }
+
     setEnviando(true)
     try {
       const resposta = await fetch(
@@ -400,7 +405,7 @@ export default function PrePurchaseModal({
             </div>
 
             <div className={style.modalField}>
-              <label htmlFor="buyer_email">E-mail (opcional)</label>
+              <label htmlFor="buyer_email">E-mail * (receba confirmação e aviso do sorteio)</label>
               <input
                 id="buyer_email"
                 type="email"

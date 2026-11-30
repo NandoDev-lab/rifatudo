@@ -21,9 +21,7 @@ const esquemaPreCompra = z.object({
   buyerEmail: z
     .string()
     .trim()
-    .email('Informe um e-mail válido.')
-    .optional()
-    .or(z.literal('')),
+    .email('Informe um e-mail válido para receber a confirmação da cota e o aviso do sorteio.'),
 })
 
 /**

@@ -8,6 +8,7 @@ import {
   gerarQrCodeDataUrl,
   obterPixGatewayProvider,
 } from '@/server/providers/pixProvider'
+import { enviarNotificacoesConfirmacaoCompra } from '@/server/services/notificationService'
 import { salvarImagemLocal } from '@/server/storage'
 
 /**
@@ -266,6 +267,11 @@ export async function processarWebhookPix({
       },
     })
 
+    // Dispara e-mail imediato de confirmação e agenda aviso para a data do sorteio
+    if (!resultado.alreadyPaid) {
+      await enviarNotificacoesConfirmacaoCompra(payment.orderId)
+    }
+
     return resultado
   } catch (erro) {
     // Se outro comprador pagou primeiro ou expirou, reflete o status rejeitado no Payment
@@ -321,6 +327,11 @@ export async function aprovarComprovanteManual({
       confirmedAt: new Date(),
     },
   })
+
+  // Dispara e-mail imediato de confirmação e agenda aviso para a data do sorteio
+  if (!resultado.alreadyPaid) {
+    await enviarNotificacoesConfirmacaoCompra(pedido.id)
+  }
 
   return resultado
 }
