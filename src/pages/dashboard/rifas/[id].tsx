@@ -5,9 +5,15 @@ import Link from 'next/link'
 import { getServerSession } from 'next-auth/next'
 import { authOptions } from '@/server/auth'
 import { prisma } from '@/server/db'
-import { sincronizarExpiracoesRifa } from '@/server/services/orderService'
+import {
+  formatarNomePublicoComprador,
+  sincronizarExpiracoesRifa,
+} from '@/server/services/orderService'
+import type { ResultadoSorteioView } from '@/server/services/drawService'
 import Navbarloged from '@/components/Navbarloged'
+import AnimatedDrawModal from '@/components/AnimatedDrawModal'
 import style from '@/styles/raffleManage.module.css'
+import drawStyle from '@/styles/draw.module.css'
 
 interface PedidoGestaoView {
   id: string
@@ -51,6 +57,7 @@ interface GestaoRifaProps {
   }
   pedidosIniciais: PedidoGestaoView[]
   notificacoesIniciais: NotificacaoEmailView[]
+  sorteioInicial: ResultadoSorteioView | null
 }
 
 function formatarReal(valor: number): string {
@@ -108,9 +115,9 @@ function rotuloStatusEmail(status: string): string {
 }
 
 /**
- * Painel de gestão de uma rifa específica (/dashboard/rifas/[id]).
- * Permite aprovar/recusar comprovantes de Pix Manual, acompanhar compradores
- * confirmados e monitorar/disparar notificações por e-mail imediatas e agendadas.
+ * Painel de gestão completa de uma rifa (/dashboard/rifas/[id]).
+ * Reúne aprovação de comprovantes Pix Manual, lista de compradores confirmados,
+ * notificações/agendamentos por e-mail e o Sorteador Automático Animado.
  */
 export default function GestaoRifaPage({
   nomeUsuario,
@@ -118,11 +125,19 @@ export default function GestaoRifaPage({
   counts: contagensIniciais,
   pedidosIniciais,
   notificacoesIniciais,
+  sorteioInicial,
 }: GestaoRifaProps) {
   const [pedidos, setPedidos] = useState<PedidoGestaoView[]>(pedidosIniciais)
   const [notificacoes, setNotificacoes] =
     useState<NotificacaoEmailView[]>(notificacoesIniciais)
   const [counts, setCounts] = useState(contagensIniciais)
+  const [statusRifa, setStatusRifa] = useState(raffle.status)
+  const [sorteio, setSorteio] = useState<ResultadoSorteioView | null>(
+    sorteioInicial
+  )
+  const [abrirModalSorteio, setAbrirModalSorteio] = useState(false)
+  const [executandoSorteio, setExecutandoSorteio] = useState(false)
+  const [confirmandoSorteio, setConfirmandoSorteio] = useState(false)
   const [ocupadoId, setOcupadoId] = useState<string | null>(null)
   const [disparandoEmails, setDisparandoEmails] = useState(false)
   const [mensagemSucesso, setMensagemSucesso] = useState('')
@@ -206,7 +221,7 @@ export default function GestaoRifaPage({
     }
   }
 
-  // Dispara os lembretes agendados pendentes desta rifa (útil no dia do sorteio ou para testes)
+  // Dispara os lembretes agendados pendentes desta rifa
   const handleDispararLembretes = async () => {
     setErro('')
     setMensagemSucesso('')
@@ -249,6 +264,39 @@ export default function GestaoRifaPage({
     }
   }
 
+  // Aciona o sorteio criptográfico oficial no servidor e inicia o modal animado
+  const handleExecutarSorteio = async () => {
+    setErro('')
+    setMensagemSucesso('')
+    setExecutandoSorteio(true)
+    try {
+      const resposta = await fetch(`/api/raffles/${raffle.id}/draw`, {
+        method: 'POST',
+      })
+      const dados = (await resposta.json()) as {
+        draw?: ResultadoSorteioView
+        error?: string
+      }
+
+      if (!resposta.ok || !dados.draw) {
+        setErro(dados.error || 'Não foi possível executar o sorteio.')
+        return
+      }
+
+      setSorteio(dados.draw)
+      setStatusRifa('COMPLETED')
+      setConfirmandoSorteio(false)
+      setAbrirModalSorteio(true)
+      setMensagemSucesso(
+        `Sorteio concluído! Cota vencedora: ${dados.draw.winnerCode} (${dados.draw.winnerFullName || dados.draw.winnerDisplayName}). E-mails de resultado enviados.`
+      )
+    } catch {
+      setErro('Erro de conexão ao executar o sorteio.')
+    } finally {
+      setExecutandoSorteio(false)
+    }
+  }
+
   return (
     <>
       <Head>
@@ -267,7 +315,7 @@ export default function GestaoRifaPage({
             <div>
               <h1>{raffle.title}</h1>
               <p>
-                Aprove comprovantes Pix, acompanhe compradores confirmados e monitore os avisos por e-mail.
+                Aprove comprovantes Pix, acompanhe notificações por e-mail e acione o sorteador automático animado.
               </p>
             </div>
 
@@ -277,6 +325,78 @@ export default function GestaoRifaPage({
               </Link>
             </div>
           </div>
+
+          {/* Cartão do Sorteador Automático Animado */}
+          <section className={drawStyle.drawHeroCard}>
+            <div className={drawStyle.drawHeroInfo}>
+              <span className={drawStyle.eyebrow}>
+                {sorteio ? 'Sorteio Encerrado' : 'Sorteador Automático Animado'}
+              </span>
+              {sorteio ? (
+                <>
+                  <h2>
+                    Ganhador: Cota {sorteio.winnerCode} —{' '}
+                    {sorteio.winnerFullName || sorteio.winnerDisplayName}
+                  </h2>
+                  <p>
+                    {sorteio.winnerPhone ? `WhatsApp: ${sorteio.winnerPhone} • ` : ''}
+                    {sorteio.eligibleCount} cota(s) paga(s) concorreram.
+                  </p>
+                  <p className={drawStyle.drawHeroAudit}>
+                    Auditoria SHA-256: <code>{sorteio.auditHash}</code>
+                  </p>
+                </>
+              ) : (
+                <>
+                  <h2>Pronto para sortear com transparência?</h2>
+                  <p>
+                    O sorteio é feito criptograficamente no servidor entre as{' '}
+                    <strong>{counts.paid} cota(s) paga(s)</strong>, grava auditoria SHA-256 e notifica todos por e-mail.
+                  </p>
+                </>
+              )}
+            </div>
+
+            {sorteio ? (
+              <button
+                type="button"
+                className={drawStyle.drawTriggerBtn}
+                onClick={() => setAbrirModalSorteio(true)}
+              >
+                Rever animação do sorteio
+              </button>
+            ) : !confirmandoSorteio ? (
+              <button
+                type="button"
+                className={drawStyle.drawTriggerBtn}
+                disabled={counts.paid === 0 || statusRifa !== 'ACTIVE'}
+                onClick={() => setConfirmandoSorteio(true)}
+              >
+                {counts.paid === 0
+                  ? 'Aguardando cotas pagas'
+                  : 'Realizar Sorteio Animado'}
+              </button>
+            ) : (
+              <div className={style.headerActions}>
+                <button
+                  type="button"
+                  className={drawStyle.secondaryBtn}
+                  disabled={executandoSorteio}
+                  onClick={() => setConfirmandoSorteio(false)}
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  className={drawStyle.drawTriggerBtn}
+                  disabled={executandoSorteio}
+                  onClick={handleExecutarSorteio}
+                >
+                  {executandoSorteio ? 'Sorteando...' : 'Confirmar Sorteio Oficial!'}
+                </button>
+              </div>
+            )}
+          </section>
 
           {/* Métricas em tempo real */}
           <section className={style.metricsGrid}>
@@ -450,7 +570,7 @@ export default function GestaoRifaPage({
             )}
           </section>
 
-          {/* Seção 3: Comunicação por E-mail (Imediata e Agendada na Data do Sorteio) */}
+          {/* Seção 3: Comunicação por E-mail */}
           <section className={style.sectionCard}>
             <div className={style.sectionHeader}>
               <h2>Notificações e Agendamentos por E-mail</h2>
@@ -568,6 +688,15 @@ export default function GestaoRifaPage({
             </section>
           )}
         </main>
+
+        {/* Modal do Sorteador Automático Animado */}
+        {abrirModalSorteio && sorteio && (
+          <AnimatedDrawModal
+            draw={sorteio}
+            showFullWinnerContact
+            onClose={() => setAbrirModalSorteio(false)}
+          />
+        )}
       </div>
     </>
   )
@@ -596,6 +725,15 @@ export const getServerSideProps: GetServerSideProps<GestaoRifaProps> = async (
 
   const rifa = await prisma.raffle.findUnique({
     where: { id: raffleId },
+    include: {
+      drawAudit: {
+        include: {
+          winnerTicket: {
+            include: { confirmedOrder: true },
+          },
+        },
+      },
+    },
   })
 
   if (!rifa || rifa.ownerId !== session.user.id) {
@@ -604,7 +742,7 @@ export const getServerSideProps: GetServerSideProps<GestaoRifaProps> = async (
 
   await sincronizarExpiracoesRifa(rifa.id)
 
-  const [agrupamento, pedidos, notificacoes] = await Promise.all([
+  const [agrupamento, pedidos, notificacoes, cotasPagas] = await Promise.all([
     prisma.ticket.groupBy({
       by: ['status'],
       where: { raffleId: rifa.id },
@@ -626,6 +764,11 @@ export const getServerSideProps: GetServerSideProps<GestaoRifaProps> = async (
       where: { raffleId: rifa.id },
       orderBy: { createdAt: 'desc' },
     }),
+    prisma.ticket.findMany({
+      where: { raffleId: rifa.id, status: 'PAID' },
+      orderBy: { code: 'asc' },
+      include: { confirmedOrder: { select: { buyerName: true } } },
+    }),
   ])
 
   const counts = { available: 0, reserved: 0, paid: 0 }
@@ -633,6 +776,30 @@ export const getServerSideProps: GetServerSideProps<GestaoRifaProps> = async (
     if (item.status === 'AVAILABLE') counts.available = item._count._all
     if (item.status === 'RESERVED') counts.reserved = item._count._all
     if (item.status === 'PAID') counts.paid = item._count._all
+  }
+
+  let sorteioInicial: ResultadoSorteioView | null = null
+  if (rifa.drawAudit) {
+    const nomeCompleto =
+      rifa.drawAudit.winnerTicket.confirmedOrder?.buyerName || 'Participante'
+    sorteioInicial = {
+      raffleId: rifa.id,
+      raffleTitle: rifa.title,
+      winnerCode: rifa.drawAudit.winnerTicket.code,
+      winnerDisplayName: formatarNomePublicoComprador(nomeCompleto),
+      winnerFullName: nomeCompleto,
+      winnerPhone: rifa.drawAudit.winnerTicket.confirmedOrder?.buyerPhone ?? null,
+      eligibleCount: rifa.drawAudit.eligibleCount,
+      auditHash: rifa.drawAudit.auditHash,
+      drawnAt: rifa.drawAudit.drawnAt.toISOString(),
+      participants: cotasPagas.map((c) => ({
+        ticketId: c.id,
+        code: c.code,
+        buyerDisplayName: formatarNomePublicoComprador(
+          c.confirmedOrder?.buyerName || 'Participante'
+        ),
+      })),
+    }
   }
 
   return {
@@ -672,6 +839,7 @@ export const getServerSideProps: GetServerSideProps<GestaoRifaProps> = async (
         scheduledFor: n.scheduledFor.toISOString(),
         sentAt: n.sentAt ? n.sentAt.toISOString() : null,
       })),
+      sorteioInicial,
     },
   }
 }

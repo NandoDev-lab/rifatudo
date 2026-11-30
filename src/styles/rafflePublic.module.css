@@ -346,6 +346,15 @@
   opacity: 0.95;
 }
 
+/* Destaque dourado especial para a cota vencedora após o sorteio */
+.ticketWinner {
+  background: linear-gradient(135deg, var(--gold-400), var(--gold-500));
+  border: 2px solid var(--brand-900);
+  color: var(--brand-950);
+  box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.45);
+  cursor: default;
+}
+
 .ticketSub {
   font-size: 0.68rem;
   font-weight: 700;

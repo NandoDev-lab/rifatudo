@@ -5,13 +5,17 @@ import { getServerSession } from 'next-auth/next'
 import { prisma } from '@/server/db'
 import { authOptions } from '@/server/auth'
 import {
+  formatarNomePublicoComprador,
   obterCartelaPublica,
   type CotaPublicaView,
 } from '@/server/services/orderService'
+import type { ResultadoSorteioView } from '@/server/services/drawService'
 import { TEMAS_DISPONIVEIS } from '@/components/theme'
 import Navbar from '@/components/navbar'
 import PrePurchaseModal from '@/components/PrePurchaseModal'
+import AnimatedDrawModal from '@/components/AnimatedDrawModal'
 import style from '@/styles/rafflePublic.module.css'
+import drawStyle from '@/styles/draw.module.css'
 
 type FiltroStatus = 'ALL' | 'AVAILABLE' | 'RESERVED' | 'PAID'
 
@@ -38,6 +42,7 @@ interface RafflePublicProps {
     ownerName: string
   }
   initialTickets: CotaPublicaView[]
+  drawResult: ResultadoSorteioView | null
 }
 
 function formatarReal(valor: number): string {
@@ -49,13 +54,14 @@ function formatarReal(valor: number): string {
 
 /**
  * Página da rifa (/r/[slug]) com cartela interativa conectada ao PostgreSQL.
- * Permite que qualquer usuário (cadastrado ou visitante) clique em cotas livres
- * ou em pré-compra para abrir o modal de pré-compra com validade de 5 minutos.
+ * Exibe pré-compra concorrente (5 min), checkout Pix com QR Code e, após
+ * o sorteio, o Certificado Oficial de Auditoria com replay animado.
  */
 export default function RafflePublicPage({
   isOwnerPreview,
   raffle,
   initialTickets,
+  drawResult,
 }: RafflePublicProps) {
   const [tickets, setTickets] = useState<CotaPublicaView[]>(initialTickets)
   const [filtroStatus, setFiltroStatus] = useState<FiltroStatus>('ALL')
@@ -63,6 +69,7 @@ export default function RafflePublicPage({
   const [cotaSelecionada, setCotaSelecionada] = useState<CotaPublicaView | null>(
     null
   )
+  const [abrirReplaySorteio, setAbrirReplaySorteio] = useState(false)
   const [atualizando, setAtualizando] = useState(false)
 
   const imagemTema =
@@ -123,7 +130,6 @@ export default function RafflePublicPage({
     if (prazosAtivos.length === 0) return
 
     const proximoVencimento = Math.min(...prazosAtivos)
-    // Adiciona folga de 800ms para garantir que o relógio do servidor já ultrapassou expiresAt
     const atrasoMs = Math.max(800, proximoVencimento - Date.now() + 800)
 
     const timer = setTimeout(() => {
@@ -152,7 +158,6 @@ export default function RafflePublicPage({
     ? new Date(raffle.drawDate).toLocaleDateString('pt-BR', { timeZone: 'UTC' })
     : 'A definir'
 
-  // Abre o modal de pré-compra para qualquer cota disponível ou já em pré-compra
   const handleCliqueCota = (ticket: CotaPublicaView) => {
     if (raffle.status !== 'ACTIVE' || ticket.status === 'PAID') return
     setCotaSelecionada(ticket)
@@ -189,7 +194,11 @@ export default function RafflePublicPage({
                 <span className={style.badge}>
                   {raffle.visibility === 'PUBLIC' ? 'Rifa Pública' : 'Link Privado'}
                 </span>
-                <span className={style.badge}>Sorteio: {dataFormatada}</span>
+                <span className={style.badge}>
+                  {raffle.status === 'COMPLETED'
+                    ? 'Sorteio Encerrado'
+                    : `Sorteio: ${dataFormatada}`}
+                </span>
               </div>
 
               <h1 className={style.heroTitle}>{raffle.title}</h1>
@@ -240,8 +249,38 @@ export default function RafflePublicPage({
           </div>
         </section>
 
-        {/* Conteúdo: regras + cartela interativa */}
+        {/* Conteúdo: resultado oficial (quando sorteada) + regras + cartela */}
         <main className={style.container}>
+          {drawResult && (
+            <section className={drawStyle.drawHeroCard} aria-label="Resultado oficial do sorteio">
+              <div className={drawStyle.drawHeroInfo}>
+                <span className={drawStyle.eyebrow}>
+                  Resultado Oficial Auditado
+                </span>
+                <h2>
+                  Cota vencedora: {drawResult.winnerCode} —{' '}
+                  {drawResult.winnerDisplayName}
+                </h2>
+                <p>
+                  Sorteio realizado em{' '}
+                  {new Date(drawResult.drawnAt).toLocaleString('pt-BR')} entre{' '}
+                  {drawResult.eligibleCount} cota(s) paga(s).
+                </p>
+                <p className={drawStyle.drawHeroAudit}>
+                  Certificado SHA-256: <code>{drawResult.auditHash}</code>
+                </p>
+              </div>
+
+              <button
+                type="button"
+                className={drawStyle.drawTriggerBtn}
+                onClick={() => setAbrirReplaySorteio(true)}
+              >
+                Assistir revelação animada
+              </button>
+            </section>
+          )}
+
           {raffle.rules.length > 0 && (
             <section className={style.card}>
               <h2>Regras do Sorteio</h2>
@@ -255,7 +294,11 @@ export default function RafflePublicPage({
 
           <section className={style.card}>
             <div className={style.boardHeader}>
-              <h2>Escolha seu {raffle.boardType === 'NUMBERS' ? 'número' : 'nome'}</h2>
+              <h2>
+                {raffle.status === 'COMPLETED'
+                  ? 'Cartela Final'
+                  : `Escolha seu ${raffle.boardType === 'NUMBERS' ? 'número' : 'nome'}`}
+              </h2>
 
               <div className={style.legend}>
                 <span className={style.legendItem}>
@@ -330,12 +373,14 @@ export default function RafflePublicPage({
               }
             >
               {cotasFiltradas.map((ticket) => {
-                const classeStatus =
-                  ticket.status === 'PAID'
-                    ? style.ticketPaid
-                    : ticket.status === 'RESERVED'
-                    ? style.ticketReserved
-                    : style.ticketAvailable
+                const ehVencedora = drawResult?.winnerCode === ticket.code
+                const classeStatus = ehVencedora
+                  ? style.ticketWinner
+                  : ticket.status === 'PAID'
+                  ? style.ticketPaid
+                  : ticket.status === 'RESERVED'
+                  ? style.ticketReserved
+                  : style.ticketAvailable
 
                 const desabilitada =
                   raffle.status !== 'ACTIVE' || ticket.status === 'PAID'
@@ -348,7 +393,9 @@ export default function RafflePublicPage({
                     onClick={() => handleCliqueCota(ticket)}
                     className={`${style.ticket} ${classeStatus}`}
                     title={
-                      ticket.status === 'PAID'
+                      ehVencedora
+                        ? `Cota vencedora! (${ticket.confirmedBuyerName || 'Ganhador'})`
+                        : ticket.status === 'PAID'
                         ? `Confirmado por ${ticket.confirmedBuyerName || 'Participante'}`
                         : ticket.status === 'RESERVED'
                         ? `Em pré-compra (${ticket.prePurchaseCount} interessado(s)) — clique para participar`
@@ -356,9 +403,14 @@ export default function RafflePublicPage({
                     }
                   >
                     <span>{ticket.code}</span>
-                    {ticket.status === 'PAID' && ticket.confirmedBuyerName && (
-                      <span className={style.ticketSub}>{ticket.confirmedBuyerName}</span>
-                    )}
+                    {ehVencedora && <span className={style.ticketSub}>★ Ganhador</span>}
+                    {!ehVencedora &&
+                      ticket.status === 'PAID' &&
+                      ticket.confirmedBuyerName && (
+                        <span className={style.ticketSub}>
+                          {ticket.confirmedBuyerName}
+                        </span>
+                      )}
                     {ticket.status === 'RESERVED' && (
                       <span className={style.ticketSub}>
                         Pré-compra ({ticket.prePurchaseCount})
@@ -369,12 +421,14 @@ export default function RafflePublicPage({
               })}
             </div>
 
-            <p className={style.phaseHint}>
-              Como funciona: clique em qualquer cota <strong>Disponível</strong> ou em{' '}
-              <strong>Pré-compra</strong> para preencher seus dados. A pré-compra dura{' '}
-              <strong>5 minutos</strong> e quem concluir o pagamento primeiro garante a cota
-              definitivamente!
-            </p>
+            {raffle.status === 'ACTIVE' && (
+              <p className={style.phaseHint}>
+                Como funciona: clique em qualquer cota <strong>Disponível</strong> ou em{' '}
+                <strong>Pré-compra</strong> para preencher seus dados. A pré-compra dura{' '}
+                <strong>5 minutos</strong> e quem concluir o pagamento primeiro garante a cota
+                definitivamente!
+              </p>
+            )}
           </section>
         </main>
 
@@ -390,6 +444,14 @@ export default function RafflePublicPage({
               void atualizarCartela()
             }}
             onBoardUpdated={atualizarCartela}
+          />
+        )}
+
+        {/* Modal de Replay do Sorteador Animado */}
+        {abrirReplaySorteio && drawResult && (
+          <AnimatedDrawModal
+            draw={drawResult}
+            onClose={() => setAbrirReplaySorteio(false)}
           />
         )}
       </div>
@@ -412,6 +474,13 @@ export const getServerSideProps: GetServerSideProps<RafflePublicProps> = async (
     where: { slug },
     include: {
       owner: { select: { id: true, name: true } },
+      drawAudit: {
+        include: {
+          winnerTicket: {
+            include: { confirmedOrder: { select: { buyerName: true } } },
+          },
+        },
+      },
     },
   })
 
@@ -434,6 +503,28 @@ export const getServerSideProps: GetServerSideProps<RafflePublicProps> = async (
   const regras = Array.isArray(rifa.rules)
     ? rifa.rules.filter((item): item is string => typeof item === 'string')
     : []
+
+  let drawResult: ResultadoSorteioView | null = null
+  if (rifa.drawAudit) {
+    const nomeCompleto =
+      rifa.drawAudit.winnerTicket.confirmedOrder?.buyerName || 'Participante'
+    drawResult = {
+      raffleId: rifa.id,
+      raffleTitle: rifa.title,
+      winnerCode: rifa.drawAudit.winnerTicket.code,
+      winnerDisplayName: formatarNomePublicoComprador(nomeCompleto),
+      eligibleCount: rifa.drawAudit.eligibleCount,
+      auditHash: rifa.drawAudit.auditHash,
+      drawnAt: rifa.drawAudit.drawnAt.toISOString(),
+      participants: cotas
+        .filter((c) => c.status === 'PAID')
+        .map((c) => ({
+          ticketId: c.id,
+          code: c.code,
+          buyerDisplayName: c.confirmedBuyerName || 'Participante',
+        })),
+    }
+  }
 
   return {
     props: {
@@ -460,6 +551,7 @@ export const getServerSideProps: GetServerSideProps<RafflePublicProps> = async (
         ownerName: rifa.owner.name,
       },
       initialTickets: cotas,
+      drawResult,
     },
   }
 }
