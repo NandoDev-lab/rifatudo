@@ -89,14 +89,7 @@ export default function PrePurchaseModal({
   const [comprovanteUrl, setComprovanteUrl] = useState<string | null>(null)
   const [copiadoTexto, setCopiadoTexto] = useState<string | null>(null)
 
-  // Fecha o modal ao pressionar ESC
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onClose])
+  // Modal permanece aberto contra cliques externos ou ESC acidentais; fecha apenas pelos botões explícitos
 
   // Gera ou recupera a cobrança Pix Automático (BR Code EMV)
   const carregarPixAutomatico = useCallback(async (orderId: string) => {
@@ -324,9 +317,6 @@ export default function PrePurchaseModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="titulo-modal-precompra"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose()
-      }}
     >
       <div className={style.modalCard}>
         <div className={style.modalHeader}>
