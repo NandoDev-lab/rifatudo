@@ -66,9 +66,8 @@ export default function RafflePublicPage({
   const [tickets, setTickets] = useState<CotaPublicaView[]>(initialTickets)
   const [filtroStatus, setFiltroStatus] = useState<FiltroStatus>('ALL')
   const [buscaCota, setBuscaCota] = useState('')
-  const [cotaSelecionada, setCotaSelecionada] = useState<CotaPublicaView | null>(
-    null
-  )
+  const [codigosSelecionados, setCodigosSelecionados] = useState<string[]>([])
+  const [modalAberto, setModalAberto] = useState(false)
   const [abrirReplaySorteio, setAbrirReplaySorteio] = useState(false)
   const [atualizando, setAtualizando] = useState(false)
 
@@ -158,10 +157,25 @@ export default function RafflePublicPage({
     ? new Date(raffle.drawDate).toLocaleDateString('pt-BR', { timeZone: 'UTC' })
     : 'A definir'
 
+  // Seleciona ou desmarca a cota para compra individual ou múltipla (até 50 cotas)
   const handleCliqueCota = (ticket: CotaPublicaView) => {
     if (raffle.status !== 'ACTIVE' || ticket.status === 'PAID') return
-    setCotaSelecionada(ticket)
+    setCodigosSelecionados((anteriores) => {
+      if (anteriores.includes(ticket.code)) {
+        return anteriores.filter((c) => c !== ticket.code)
+      }
+      if (anteriores.length >= 50) return anteriores
+      return [...anteriores, ticket.code]
+    })
   }
+
+  // Objetos completos das cotas selecionadas (removendo automaticamente se alguma virou PAID)
+  const cotasSelecionadas = tickets.filter(
+    (t) => t.status !== 'PAID' && codigosSelecionados.includes(t.code)
+  )
+  const totalCarrinho = Number(
+    (cotasSelecionadas.length * raffle.ticketPrice).toFixed(2)
+  )
 
   return (
     <>
@@ -374,10 +388,13 @@ export default function RafflePublicPage({
             >
               {cotasFiltradas.map((ticket) => {
                 const ehVencedora = drawResult?.winnerCode === ticket.code
+                const estaSelecionada = codigosSelecionados.includes(ticket.code)
                 const classeStatus = ehVencedora
                   ? style.ticketWinner
                   : ticket.status === 'PAID'
                   ? style.ticketPaid
+                  : estaSelecionada
+                  ? style.ticketSelected
                   : ticket.status === 'RESERVED'
                   ? style.ticketReserved
                   : style.ticketAvailable
@@ -397,21 +414,27 @@ export default function RafflePublicPage({
                         ? `Cota vencedora! (${ticket.confirmedBuyerName || 'Ganhador'})`
                         : ticket.status === 'PAID'
                         ? `Confirmado por ${ticket.confirmedBuyerName || 'Participante'}`
+                        : estaSelecionada
+                        ? 'Selecionada — clique novamente para remover'
                         : ticket.status === 'RESERVED'
-                        ? `Em pré-compra (${ticket.prePurchaseCount} interessado(s)) — clique para participar`
-                        : 'Disponível — clique para iniciar pré-compra'
+                        ? `Em pré-compra (${ticket.prePurchaseCount} interessado(s)) — clique para selecionar`
+                        : 'Disponível — clique para selecionar'
                     }
                   >
                     <span>{ticket.code}</span>
                     {ehVencedora && <span className={style.ticketSub}>★ Ganhador</span>}
+                    {!ehVencedora && estaSelecionada && (
+                      <span className={style.ticketSub}>✓ Selecionada</span>
+                    )}
                     {!ehVencedora &&
+                      !estaSelecionada &&
                       ticket.status === 'PAID' &&
                       ticket.confirmedBuyerName && (
                         <span className={style.ticketSub}>
                           {ticket.confirmedBuyerName}
                         </span>
                       )}
-                    {ticket.status === 'RESERVED' && (
+                    {!estaSelecionada && ticket.status === 'RESERVED' && (
                       <span className={style.ticketSub}>
                         Pré-compra ({ticket.prePurchaseCount})
                       </span>
@@ -421,26 +444,68 @@ export default function RafflePublicPage({
               })}
             </div>
 
+            {/* Barra flutuante de carrinho para finalizar 1 ou múltiplas cotas de uma vez */}
+            {raffle.status === 'ACTIVE' && cotasSelecionadas.length > 0 && (
+              <div className={style.cartBar}>
+                <div className={style.cartInfo}>
+                  <strong>
+                    {cotasSelecionadas.length === 1
+                      ? '1 cota selecionada'
+                      : `${cotasSelecionadas.length} cotas selecionadas`}{' '}
+                    • {formatarReal(totalCarrinho)}
+                  </strong>
+                  <span>
+                    Cotas:{' '}
+                    {cotasSelecionadas
+                      .slice(0, 8)
+                      .map((c) => c.code)
+                      .join(', ')}
+                    {cotasSelecionadas.length > 8
+                      ? ` +${cotasSelecionadas.length - 8}`
+                      : ''}
+                  </span>
+                </div>
+
+                <div className={style.cartActions}>
+                  <button
+                    type="button"
+                    className={style.cartClearBtn}
+                    onClick={() => setCodigosSelecionados([])}
+                  >
+                    Limpar
+                  </button>
+                  <button
+                    type="button"
+                    className={style.cartCheckoutBtn}
+                    onClick={() => setModalAberto(true)}
+                  >
+                    Continuar pré-compra →
+                  </button>
+                </div>
+              </div>
+            )}
+
             {raffle.status === 'ACTIVE' && (
               <p className={style.phaseHint}>
-                Como funciona: clique em qualquer cota <strong>Disponível</strong> ou em{' '}
-                <strong>Pré-compra</strong> para preencher seus dados. A pré-compra dura{' '}
-                <strong>5 minutos</strong> e quem concluir o pagamento primeiro garante a cota
-                definitivamente!
+                Como funciona: clique em uma ou várias cotas <strong>Disponíveis</strong> ou em{' '}
+                <strong>Pré-compra</strong> para adicioná-las ao seu pedido e clique em{' '}
+                <strong>Continuar pré-compra</strong>. A pré-compra dura <strong>5 minutos</strong> e
+                quem concluir o pagamento primeiro garante as cotas definitivamente!
               </p>
             )}
           </section>
         </main>
 
-        {/* Modal de Pré-compra */}
-        {cotaSelecionada && (
+        {/* Modal de Pré-compra (1 ou múltiplas cotas) */}
+        {modalAberto && cotasSelecionadas.length > 0 && (
           <PrePurchaseModal
             raffleSlug={raffle.slug}
             raffleTitle={raffle.title}
             ticketPrice={raffle.ticketPrice}
-            selectedTicket={cotaSelecionada}
+            selectedTickets={cotasSelecionadas}
             onClose={() => {
-              setCotaSelecionada(null)
+              setModalAberto(false)
+              setCodigosSelecionados([])
               void atualizarCartela()
             }}
             onBoardUpdated={atualizarCartela}

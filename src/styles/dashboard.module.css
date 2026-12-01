@@ -325,6 +325,53 @@
   font-weight: 600;
 }
 
+/* Faixa de status do plano (Gratuito ou Organizador Pro) */
+.planBanner {
+  margin-bottom: 1.5rem;
+  padding: 1.15rem 1.4rem;
+  border-radius: var(--radius-xl);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-xs);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.planBannerPro {
+  background: linear-gradient(135deg, var(--brand-950), var(--brand-700));
+  color: #ffffff;
+  border-color: rgba(251, 191, 36, 0.5);
+}
+
+.planBanner h2 {
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+.planBanner p {
+  font-size: 0.86rem;
+  color: var(--text-secondary);
+  margin-top: 0.15rem;
+}
+
+.planBannerPro p {
+  color: rgba(255, 255, 255, 0.84);
+}
+
+.proBtn {
+  padding: 0.65rem 1.25rem;
+  border-radius: var(--radius-full);
+  border: none;
+  background: linear-gradient(135deg, var(--gold-400), var(--gold-500));
+  color: var(--brand-950);
+  font-size: 0.88rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
 @media (max-width: 900px) {
   .metricsGrid {
     grid-template-columns: repeat(2, 1fr);

@@ -5,6 +5,7 @@ import Theme from '@/components/theme'
 import Config, { extrairNomesUnicos } from '@/components/config'
 import Premio from '@/components/premio'
 import Dados from '@/components/dados'
+import PlatformBillingModal from '@/components/PlatformBillingModal'
 
 // Abas ordenadas do assistente de criação de rifa
 export type AbaMenu = 'tema' | 'config' | 'premio' | 'dados'
@@ -81,6 +82,8 @@ export default function Menu() {
   const [salvando, setSalvando] = useState(false)
   const [erroEnvio, setErroEnvio] = useState('')
   const [rifaCriada, setRifaCriada] = useState<RifaPublicadaResultado | null>(null)
+  const [rifaAguardandoPagamento, setRifaAguardandoPagamento] =
+    useState<RifaPublicadaResultado | null>(null)
   const [linkCopiado, setLinkCopiado] = useState(false)
 
   // Atualiza campos específicos do rascunho preservando os demais
@@ -161,11 +164,18 @@ export default function Menu() {
 
       const dados = (await resposta.json()) as {
         error?: string
+        requiresBilling?: boolean
         raffle?: RifaPublicadaResultado
       }
 
       if (!resposta.ok || !dados.raffle) {
         setErroEnvio(dados.error || 'Não foi possível salvar a rifa.')
+        return
+      }
+
+      if (dados.requiresBilling) {
+        // Abre o checkout da plataforma (Preço Único ou Plano Pro) para liberar a publicação
+        setRifaAguardandoPagamento(dados.raffle)
         return
       }
 
@@ -325,6 +335,26 @@ export default function Menu() {
           )}
         </div>
       </div>
+
+      {/* Modal de Checkout da Plataforma (Preço Único R$ 19,90 ou Plano Pro R$ 49,90/mês) */}
+      {rifaAguardandoPagamento && (
+        <PlatformBillingModal
+          raffleId={rifaAguardandoPagamento.id}
+          raffleTitle={rifaAguardandoPagamento.title}
+          onClose={() => {
+            // Se fechar sem pagar, mantém salva em rascunho e exibe a tela de confirmação
+            setRifaCriada(rifaAguardandoPagamento)
+            setRifaAguardandoPagamento(null)
+          }}
+          onPaymentConfirmed={() => {
+            setRifaCriada({
+              ...rifaAguardandoPagamento,
+              status: 'ACTIVE',
+            })
+            setRifaAguardandoPagamento(null)
+          }}
+        />
+      )}
     </div>
   )
 }

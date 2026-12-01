@@ -91,17 +91,39 @@ enum EmailNotificationStatus {
   CANCELLED // Cancelado (ex.: rifa cancelada antes do sorteio)
 }
 
+// Plano de monetização da conta do organizador
+enum PlanTier {
+  FREE // Cria rascunhos grátis e paga Preço Único por rifa publicada
+  PRO  // Plano Organizador Pro com publicações ilimitadas enquanto ativo
+}
+
+// Tipo de cobrança da plataforma RifaTudo
+enum PlatformChargeType {
+  SINGLE_RAFFLE // Taxa avulsa de R$ 19,90 para liberar 1 rifa
+  PRO_PLAN      // Assinatura mensal de R$ 49,90 para publicações ilimitadas
+}
+
+// Status da cobrança da plataforma
+enum PlatformChargeStatus {
+  PENDING // Aguardando pagamento
+  PAID    // Pagamento confirmado (libera publicação ou plano Pro)
+}
+
 // Conta do organizador (usuário autenticado)
 model User {
-  id           String   @id @default(cuid())
-  name         String
-  email        String   @unique
-  passwordHash String
-  phone        String?
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id            String    @id @default(cuid())
+  name          String
+  email         String    @unique
+  passwordHash  String
+  phone         String?
+  planTier      PlanTier  @default(FREE)
+  planExpiresAt DateTime? // Validade do Plano Organizador Pro (30 dias a partir da contratação)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 
-  raffles Raffle[]
+  raffles             Raffle[]
+  passwordResetTokens PasswordResetToken[]
+  platformCharges     PlatformCharge[]
 }
 
 // Rifa criada por um organizador
@@ -123,16 +145,18 @@ model Raffle {
   paymentMode    PaymentMode      @default(BOTH)
   manualPixKey   String?
   rules          Json?            // Lista de até 3 regras opcionais em formato JSON
-  drawDate       DateTime?
-  status         RaffleStatus     @default(DRAFT)
-  createdAt      DateTime         @default(now())
-  updatedAt      DateTime         @updatedAt
+  drawDate        DateTime?
+  status          RaffleStatus     @default(DRAFT)
+  publicationPaid Boolean          @default(false) // Indica se a taxa de publicação avulsa ou Pro foi quitada
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
 
   owner              User                @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   tickets            Ticket[]
   orders             Order[]
   drawAudit          DrawAudit?
   emailNotifications EmailNotification[]
+  platformCharges    PlatformCharge[]
 
   @@index([ownerId])
   @@index([visibility, status])
@@ -250,4 +274,39 @@ model EmailNotification {
   @@unique([orderId, type])
   @@index([status, scheduledFor])
   @@index([raffleId, type])
+}
+
+// Token de uso único (hash SHA-256) para recuperação segura de senha por e-mail
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// Cobrança da plataforma RifaTudo (Preço Único por rifa ou Plano Organizador Pro)
+model PlatformCharge {
+  id            String               @id @default(cuid())
+  userId        String
+  raffleId      String?
+  chargeType    PlatformChargeType
+  amount        Decimal              @db.Decimal(10, 2)
+  status        PlatformChargeStatus @default(PENDING)
+  providerRef   String               @unique
+  qrCodePayload String
+  paidAt        DateTime?
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  raffle Raffle? @relation(fields: [raffleId], references: [id], onDelete: SetNull)
+
+  @@index([userId, status])
+  @@index([raffleId])
 }

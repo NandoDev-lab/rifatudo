@@ -129,7 +129,7 @@ export default function LoginPage() {
               <div className={style.field}>
                 <div className={style.fieldHeader}>
                   <label htmlFor="userpassword">Senha</label>
-                  <Link href="#recuperar-senha" className={style.forgot}>
+                  <Link href="/forgot-password" className={style.forgot}>
                     Esqueceu a senha?
                   </Link>
                 </div>

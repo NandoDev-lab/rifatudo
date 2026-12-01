@@ -354,3 +354,113 @@ export async function enviarNotificacoesResultadoSorteio(
 
   return { enviados, falhas }
 }
+
+/**
+ * Reagenda (ou cria/cancela) os lembretes DRAW_REMINDER sempre que o organizador
+ * editar a data prevista do sorteio de uma rifa ainda não concluída.
+ */
+export async function reagendarLembretesSorteio(
+  raffleId: string,
+  novaDataSorteio: Date | null
+): Promise<{ atualizados: number; criados: number; cancelados: number }> {
+  if (!novaDataSorteio) {
+    const cancelados = await prisma.emailNotification.updateMany({
+      where: {
+        raffleId,
+        type: EmailNotificationType.DRAW_REMINDER,
+        status: EmailNotificationStatus.PENDING,
+      },
+      data: { status: EmailNotificationStatus.CANCELLED },
+    })
+    return { atualizados: 0, criados: 0, cancelados: cancelados.count }
+  }
+
+  const rifa = await prisma.raffle.findUnique({
+    where: { id: raffleId },
+    include: {
+      owner: { select: { name: true } },
+      orders: {
+        where: {
+          status: OrderStatus.PAID,
+          buyerEmail: { not: null },
+        },
+        include: {
+          confirmedTickets: { orderBy: { code: 'asc' }, select: { code: true } },
+        },
+      },
+    },
+  })
+
+  if (!rifa) {
+    return { atualizados: 0, criados: 0, cancelados: 0 }
+  }
+
+  const dataSorteioTexto = formatarDataBr(novaDataSorteio)
+  const urlRifa = `${obterBaseUrl()}/r/${rifa.slug}`
+
+  let atualizados = 0
+  let criados = 0
+
+  for (const pedido of rifa.orders) {
+    if (!pedido.buyerEmail) continue
+    const listaCotas = pedido.confirmedTickets.map((t) => t.code).join(', ')
+
+    const htmlLembrete = montarLayoutEmailHtml({
+      titulo: 'Chegou o dia do sorteio!',
+      subtitulo: `Lembrete automático da rifa "${rifa.title}"`,
+      corpoHtml: `
+        <p>Olá, <strong>${pedido.buyerName}</strong>!</p>
+        <p>Este é o seu aviso agendado: hoje (${dataSorteioTexto}) é a data prevista para o sorteio da rifa <strong>${rifa.title}</strong>.</p>
+        <div style="margin:18px 0;padding:16px;background:#fffbeb;border:1px solid #fde68a;border-radius:12px;">
+          <p style="margin:0 0 6px;"><strong>Suas cotas concorrentes:</strong> <span style="color:#b45309;font-weight:800;">${listaCotas}</span></p>
+          <p style="margin:0;"><strong>Organizador:</strong> ${rifa.owner.name}</p>
+        </div>
+        <p>Acesse a página da rifa para acompanhar o resultado oficial do sorteador animado!</p>
+      `,
+      botaoTexto: 'Abrir página do sorteio',
+      botaoUrl: urlRifa,
+    })
+
+    const existente = await prisma.emailNotification.findUnique({
+      where: {
+        orderId_type: {
+          orderId: pedido.id,
+          type: EmailNotificationType.DRAW_REMINDER,
+        },
+      },
+    })
+
+    if (!existente) {
+      await prisma.emailNotification.create({
+        data: {
+          raffleId: rifa.id,
+          orderId: pedido.id,
+          type: EmailNotificationType.DRAW_REMINDER,
+          status: EmailNotificationStatus.PENDING,
+          recipientEmail: pedido.buyerEmail,
+          recipientName: pedido.buyerName,
+          subject: `Hoje é dia de sorteio! ${rifa.title}`,
+          htmlBody: htmlLembrete,
+          scheduledFor: novaDataSorteio,
+        },
+      })
+      criados += 1
+    } else if (
+      existente.status === EmailNotificationStatus.PENDING ||
+      existente.status === EmailNotificationStatus.CANCELLED
+    ) {
+      await prisma.emailNotification.update({
+        where: { id: existente.id },
+        data: {
+          status: EmailNotificationStatus.PENDING,
+          subject: `Hoje é dia de sorteio! ${rifa.title}`,
+          htmlBody: htmlLembrete,
+          scheduledFor: novaDataSorteio,
+        },
+      })
+      atualizados += 1
+    }
+  }
+
+  return { atualizados, criados, cancelados: 0 }
+}

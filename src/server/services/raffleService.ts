@@ -30,6 +30,7 @@ export interface CriarRifaInput {
   rules?: string[]
   drawDate?: Date | null
   publishNow: boolean
+  publicationPaid?: boolean
 }
 
 // Resumo serializável de uma rifa para exibição no painel do organizador
@@ -48,6 +49,7 @@ export interface ResumoRifaOrganizador {
   visibility: RaffleVisibility
   paymentMode: PaymentMode
   status: RaffleStatus
+  publicationPaid: boolean
   drawDate: string | null
   createdAt: string
   counts: {
@@ -273,6 +275,7 @@ export async function criarRifaComCotas(input: CriarRifaInput) {
         rules: regrasLimpas.length > 0 ? regrasLimpas : Prisma.JsonNull,
         drawDate: input.drawDate ?? null,
         status: input.publishNow ? RaffleStatus.ACTIVE : RaffleStatus.DRAFT,
+        publicationPaid: Boolean(input.publicationPaid),
       },
     })
 
@@ -359,6 +362,7 @@ export async function listarRifasDoOrganizador(
       visibility: rifa.visibility,
       paymentMode: rifa.paymentMode,
       status: rifa.status,
+      publicationPaid: rifa.publicationPaid,
       drawDate: rifa.drawDate ? rifa.drawDate.toISOString() : null,
       createdAt: rifa.createdAt.toISOString(),
       counts,

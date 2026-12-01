@@ -8,13 +8,19 @@ import {
   listarRifasDoOrganizador,
   type ResumoRifaOrganizador,
 } from '@/server/services/raffleService'
+import {
+  obterStatusPlanoUsuario,
+  type StatusPlanoUsuario,
+} from '@/server/services/billingService'
 import { TEMAS_DISPONIVEIS } from '@/components/theme'
 import Navbarloged from '@/components/Navbarloged'
+import PlatformBillingModal from '@/components/PlatformBillingModal'
 import style from '@/styles/dashboard.module.css'
 
 interface DashboardProps {
   nomeUsuario: string
   rifasIniciais: ResumoRifaOrganizador[]
+  planoInicial: StatusPlanoUsuario
 }
 
 // Formata valores numéricos em Real Brasileiro (BRL)
@@ -33,8 +39,15 @@ function formatarReal(valor: number): string {
 export default function DashboardPage({
   nomeUsuario,
   rifasIniciais,
+  planoInicial,
 }: DashboardProps) {
   const [rifas, setRifas] = useState<ResumoRifaOrganizador[]>(rifasIniciais)
+  const [plano, setPlano] = useState<StatusPlanoUsuario>(planoInicial)
+  const [modalBilling, setModalBilling] = useState<{
+    aberto: boolean
+    raffleId?: string
+    raffleTitle?: string
+  }>({ aberto: false })
   const [copiadoId, setCopiadoId] = useState<string | null>(null)
   const [ocupadoId, setOcupadoId] = useState<string | null>(null)
   const [erroAcao, setErroAcao] = useState('')
@@ -70,7 +83,19 @@ export default function DashboardPage({
         body: JSON.stringify({ status: novoStatus }),
       })
 
-      const dados = (await resposta.json()) as { error?: string }
+      const dados = (await resposta.json()) as {
+        error?: string
+        requiresPayment?: boolean
+      }
+      if (resposta.status === 402 && dados.requiresPayment) {
+        // Abre o checkout (Preço Único ou Plano Pro) para liberar a publicação
+        setModalBilling({
+          aberto: true,
+          raffleId: rifa.id,
+          raffleTitle: rifa.title,
+        })
+        return
+      }
       if (!resposta.ok) {
         setErroAcao(dados.error || 'Não foi possível alterar o status da rifa.')
         return
@@ -134,6 +159,38 @@ export default function DashboardPage({
               + Criar nova rifa
             </Link>
           </div>
+
+          {/* Faixa de status da assinatura do organizador */}
+          <section
+            className={`${style.planBanner} ${
+              plano.isProActive ? style.planBannerPro : ''
+            }`}
+          >
+            <div>
+              <h2>
+                {plano.isProActive
+                  ? '★ Plano Organizador Pro Ativo'
+                  : 'Plano Gratuito (Rascunhos livres • Preço Único R$ 19,90/rifa)'}
+              </h2>
+              <p>
+                {plano.isProActive && plano.planExpiresAt
+                  ? `Publicações ilimitadas liberadas até ${new Date(
+                      plano.planExpiresAt
+                    ).toLocaleDateString('pt-BR')}.`
+                  : 'Publique rifas avulsas por R$ 19,90 ou ative o Plano Organizador Pro (R$ 49,90/mês) para campanhas ilimitadas.'}
+              </p>
+            </div>
+
+            {!plano.isProActive && (
+              <button
+                type="button"
+                className={style.proBtn}
+                onClick={() => setModalBilling({ aberto: true })}
+              >
+                Assinar Plano Pro (R$ 49,90/mês)
+              </button>
+            )}
+          </section>
 
           {/* Métricas consolidadas do organizador */}
           <section className={style.metricsGrid} aria-label="Resumo geral">
@@ -271,6 +328,15 @@ export default function DashboardPage({
                         </button>
 
                         {rifa.status !== 'COMPLETED' && (
+                          <Link
+                            href={`/dashboard/rifas/${rifa.id}/editar`}
+                            className={style.actionBtn}
+                          >
+                            Editar
+                          </Link>
+                        )}
+
+                        {rifa.status !== 'COMPLETED' && (
                           <button
                             type="button"
                             className={style.actionBtn}
@@ -297,6 +363,34 @@ export default function DashboardPage({
             </section>
           )}
         </main>
+
+        {/* Modal de Checkout da Plataforma (Preço Único ou Plano Organizador Pro) */}
+        {modalBilling.aberto && (
+          <PlatformBillingModal
+            raffleId={modalBilling.raffleId}
+            raffleTitle={modalBilling.raffleTitle}
+            onClose={() => setModalBilling({ aberto: false })}
+            onPaymentConfirmed={(resultado) => {
+              if (resultado.chargeType === 'PRO_PLAN') {
+                setPlano({
+                  planTier: 'PRO',
+                  isProActive: true,
+                  planExpiresAt: resultado.planExpiresAt,
+                })
+              }
+              if (modalBilling.raffleId) {
+                setRifas((lista) =>
+                  lista.map((item) =>
+                    item.id === modalBilling.raffleId
+                      ? { ...item, status: 'ACTIVE', publicationPaid: true }
+                      : item
+                  )
+                )
+              }
+              setModalBilling({ aberto: false })
+            }}
+          />
+        )}
       </div>
     </>
   )
@@ -317,12 +411,16 @@ export const getServerSideProps: GetServerSideProps<DashboardProps> = async (
     }
   }
 
-  const rifas = await listarRifasDoOrganizador(session.user.id)
+  const [rifas, plano] = await Promise.all([
+    listarRifasDoOrganizador(session.user.id),
+    obterStatusPlanoUsuario(session.user.id),
+  ])
 
   return {
     props: {
       nomeUsuario: session.user.name || session.user.email || 'Organizador',
       rifasIniciais: rifas,
+      planoInicial: plano,
     },
   }
 }

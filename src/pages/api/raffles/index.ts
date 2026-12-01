@@ -6,6 +6,7 @@ import {
   criarRifaComCotas,
   listarRifasDoOrganizador,
 } from '@/server/services/raffleService'
+import { obterStatusPlanoUsuario } from '@/server/services/billingService'
 
 // Converte string monetária em formato brasileiro ("1.500,50" ou "15.50") para número
 function parseValorMonetario(valor: unknown): number {
@@ -150,6 +151,11 @@ export default async function handler(
     }
 
     try {
+      // Verifica se o organizador já possui Plano Pro ativo para publicação imediata
+      const plano = await obterStatusPlanoUsuario(session.user.id)
+      const exigePagamentoPublicacao = dados.publishNow && !plano.isProActive
+      const publicarAgora = dados.publishNow && plano.isProActive
+
       const rifa = await criarRifaComCotas({
         ownerId: session.user.id,
         title: dados.title,
@@ -168,13 +174,17 @@ export default async function handler(
         manualPixKey: dados.manualPixKey || undefined,
         rules: dados.rules,
         drawDate: dataSorteio,
-        publishNow: dados.publishNow,
+        publishNow: publicarAgora,
+        publicationPaid: publicarAgora,
       })
 
       return res.status(201).json({
-        message: dados.publishNow
-          ? 'Rifa publicada com sucesso!'
+        message: publicarAgora
+          ? 'Rifa publicada com sucesso pelo seu Plano Pro!'
+          : exigePagamentoPublicacao
+          ? 'Rifa salva como rascunho! Escolha Preço Único ou Plano Pro para publicar.'
           : 'Rascunho salvo com sucesso!',
+        requiresBilling: exigePagamentoPublicacao,
         raffle: {
           id: rifa.id,
           slug: rifa.slug,

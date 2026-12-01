@@ -320,6 +320,14 @@ export default function GestaoRifaPage({
             </div>
 
             <div className={style.headerActions}>
+              {statusRifa !== 'COMPLETED' && (
+                <Link
+                  href={`/dashboard/rifas/${raffle.id}/editar`}
+                  className={style.dispatchBtn}
+                >
+                  Editar rifa
+                </Link>
+              )}
               <Link href={`/r/${raffle.slug}`} className={style.linkBtn}>
                 Abrir página da rifa →
               </Link>

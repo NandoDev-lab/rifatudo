@@ -355,6 +355,79 @@
   cursor: default;
 }
 
+/* Destaque de cota marcada no carrinho de múltiplas cotas */
+.ticketSelected {
+  background: var(--brand-100);
+  border: 2px solid var(--brand-600);
+  color: var(--brand-900);
+  box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.22);
+  transform: translateY(-2px);
+}
+
+/* Barra fixa inferior de múltiplas cotas selecionadas */
+.cartBar {
+  position: sticky;
+  bottom: 16px;
+  z-index: 40;
+  margin-top: 1rem;
+  padding: 1rem 1.35rem;
+  border-radius: var(--radius-xl);
+  background: linear-gradient(135deg, var(--brand-950), var(--brand-700));
+  color: #ffffff;
+  border: 1.5px solid rgba(251, 191, 36, 0.45);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.cartInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.cartInfo strong {
+  font-size: 1.02rem;
+  color: var(--gold-400);
+}
+
+.cartInfo span {
+  font-size: 0.84rem;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.cartActions {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.cartClearBtn {
+  padding: 0.65rem 1.05rem;
+  border-radius: var(--radius-full);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  font-size: 0.86rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.cartCheckoutBtn {
+  padding: 0.72rem 1.45rem;
+  border-radius: var(--radius-full);
+  border: none;
+  background: linear-gradient(135deg, var(--gold-400), var(--gold-500));
+  color: var(--brand-950);
+  font-size: 0.92rem;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 8px 20px rgba(245, 158, 11, 0.32);
+}
+
 .ticketSub {
   font-size: 0.68rem;
   font-weight: 700;

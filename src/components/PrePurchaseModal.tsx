@@ -35,7 +35,7 @@ interface PrePurchaseModalProps {
   raffleSlug: string
   raffleTitle: string
   ticketPrice: number
-  selectedTicket: CotaPublicaView
+  selectedTickets: CotaPublicaView[]
   onClose: () => void
   onBoardUpdated: () => Promise<void>
 }
@@ -65,11 +65,18 @@ export default function PrePurchaseModal({
   raffleSlug,
   raffleTitle,
   ticketPrice,
-  selectedTicket,
+  selectedTickets,
   onClose,
   onBoardUpdated,
 }: PrePurchaseModalProps) {
   const { data: session } = useSession()
+  const valorTotalSelecionado = Number(
+    (ticketPrice * selectedTickets.length).toFixed(2)
+  )
+  const codigosSelecionadosTexto = selectedTickets.map((t) => t.code).join(', ')
+  const cotasConcorrentes = selectedTickets.filter(
+    (t) => t.status === 'RESERVED'
+  )
 
   const [buyerName, setBuyerName] = useState(session?.user?.name || '')
   const [buyerPhone, setBuyerPhone] = useState('')
@@ -172,7 +179,7 @@ export default function PrePurchaseModal({
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            ticketCodes: [selectedTicket.code],
+            ticketCodes: selectedTickets.map((t) => t.code),
             buyerName: buyerName.trim(),
             buyerPhone: buyerPhone.trim(),
             buyerEmail: buyerEmail.trim(),
@@ -331,11 +338,13 @@ export default function PrePurchaseModal({
                 : 'Pré-compra de cota'}
             </span>
             <h3 id="titulo-modal-precompra" className={style.modalTitle}>
-              Cota selecionada:{' '}
-              <span className={style.modalCode}>{selectedTicket.code}</span>
+              {selectedTickets.length === 1
+                ? 'Cota selecionada: '
+                : `${selectedTickets.length} cotas selecionadas: `}
+              <span className={style.modalCode}>{codigosSelecionadosTexto}</span>
             </h3>
             <p className={style.modalSubtitle}>
-              {raffleTitle} • {formatarReal(ticketPrice)}
+              {raffleTitle} • Total: {formatarReal(valorTotalSelecionado)}
             </p>
           </div>
 
@@ -352,10 +361,10 @@ export default function PrePurchaseModal({
         {/* Etapa 1: Formulário de dados do comprador */}
         {!pedido ? (
           <form className={style.modalBody} onSubmit={handleConfirmarPreCompra} noValidate>
-            {selectedTicket.status === 'RESERVED' && (
+            {cotasConcorrentes.length > 0 && (
               <div className={style.concurrentNotice}>
-                <strong>Cota em pré-compra concorrente:</strong> já existe(m){' '}
-                {selectedTicket.prePurchaseCount} pessoa(s) interessada(s) nesta cota.
+                <strong>Cota(s) em pré-compra concorrente:</strong>{' '}
+                {cotasConcorrentes.map((c) => `${c.code} (${c.prePurchaseCount} int.)`).join(', ')}.
                 Você também pode se cadastrar — <strong>quem pagar primeiro</strong> fica como
                 comprador definitivo!
               </div>
