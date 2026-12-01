@@ -12,6 +12,7 @@ import {
 import type { ResultadoSorteioView } from '@/server/services/drawService'
 import Navbarloged from '@/components/Navbarloged'
 import AnimatedDrawModal from '@/components/AnimatedDrawModal'
+import PlatformBillingModal from '@/components/PlatformBillingModal'
 import style from '@/styles/raffleManage.module.css'
 import drawStyle from '@/styles/draw.module.css'
 
@@ -47,6 +48,7 @@ interface GestaoRifaProps {
     slug: string
     title: string
     status: string
+    boardType: string
     totalTickets: number
     ticketPrice: number
   }
@@ -131,6 +133,7 @@ export default function GestaoRifaPage({
   const [notificacoes, setNotificacoes] =
     useState<NotificacaoEmailView[]>(notificacoesIniciais)
   const [counts, setCounts] = useState(contagensIniciais)
+  const [totalTickets, setTotalTickets] = useState(raffle.totalTickets)
   const [statusRifa, setStatusRifa] = useState(raffle.status)
   const [sorteio, setSorteio] = useState<ResultadoSorteioView | null>(
     sorteioInicial
@@ -138,6 +141,12 @@ export default function GestaoRifaPage({
   const [abrirModalSorteio, setAbrirModalSorteio] = useState(false)
   const [executandoSorteio, setExecutandoSorteio] = useState(false)
   const [confirmandoSorteio, setConfirmandoSorteio] = useState(false)
+  const [expandindoCotas, setExpandindoCotas] = useState(false)
+  const [modalExpansao, setModalExpansao] = useState<{
+    aberto: boolean
+    extraTickets: number
+    amount: number
+  }>({ aberto: false, extraTickets: 10, amount: 5 })
   const [ocupadoId, setOcupadoId] = useState<string | null>(null)
   const [disparandoEmails, setDisparandoEmails] = useState(false)
   const [mensagemSucesso, setMensagemSucesso] = useState('')
@@ -264,6 +273,54 @@ export default function GestaoRifaPage({
     }
   }
 
+  // Aciona expansão de +10 cotas (instantânea no Pro ou via checkout R$ 5,00 no plano gratuito)
+  const handleAdicionarDezCotas = async () => {
+    setErro('')
+    setMensagemSucesso('')
+    setExpandindoCotas(true)
+
+    try {
+      const resposta = await fetch(`/api/raffles/${raffle.id}/expand`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ extraTickets: 10 }),
+      })
+
+      const dados = (await resposta.json()) as {
+        message?: string
+        error?: string
+        requiresPayment?: boolean
+        extraTickets?: number
+        amount?: number
+        totalTickets?: number
+      }
+
+      if (resposta.status === 402 && dados.requiresPayment) {
+        setModalExpansao({
+          aberto: true,
+          extraTickets: dados.extraTickets ?? 10,
+          amount: dados.amount ?? 5,
+        })
+        return
+      }
+
+      if (!resposta.ok) {
+        setErro(dados.error || 'Não foi possível adicionar novas cotas.')
+        return
+      }
+
+      setTotalTickets(dados.totalTickets ?? totalTickets + 10)
+      setCounts((c) => ({ ...c, available: c.available + 10 }))
+      setMensagemSucesso(
+        dados.message || '+10 novos números adicionados à cartela com sucesso!'
+      )
+    } catch {
+      setErro('Erro de conexão ao expandir cotas.')
+    } finally {
+      setExpandindoCotas(false)
+    }
+  }
+
   // Aciona o sorteio criptográfico oficial no servidor e inicia o modal animado
   const handleExecutarSorteio = async () => {
     setErro('')
@@ -320,6 +377,20 @@ export default function GestaoRifaPage({
             </div>
 
             <div className={style.headerActions}>
+              {raffle.boardType === 'NUMBERS' &&
+                statusRifa !== 'COMPLETED' &&
+                totalTickets < 100 && (
+                  <button
+                    type="button"
+                    className={style.dispatchBtn}
+                    disabled={expandindoCotas}
+                    onClick={handleAdicionarDezCotas}
+                  >
+                    {expandindoCotas
+                      ? 'Adicionando...'
+                      : `+ Adicionar 10 cotas (${totalTickets}/100)`}
+                  </button>
+                )}
               {statusRifa !== 'COMPLETED' && (
                 <Link
                   href={`/dashboard/rifas/${raffle.id}/editar`}
@@ -411,7 +482,7 @@ export default function GestaoRifaPage({
             <div className={style.metricCard}>
               <span>Cotas pagas</span>
               <strong>
-                {counts.paid}/{raffle.totalTickets}
+                {counts.paid}/{totalTickets}
               </strong>
             </div>
             <div
@@ -705,6 +776,34 @@ export default function GestaoRifaPage({
             onClose={() => setAbrirModalSorteio(false)}
           />
         )}
+
+        {/* Modal de Checkout para Expansão de +10 cotas (ou upgrade para Plano Pro) */}
+        {modalExpansao.aberto && (
+          <PlatformBillingModal
+            mode="EXPAND"
+            raffleId={raffle.id}
+            raffleTitle={raffle.title}
+            totalTickets={totalTickets}
+            extraTickets={modalExpansao.extraTickets}
+            singleChargeAmount={modalExpansao.amount}
+            onClose={() =>
+              setModalExpansao({ aberto: false, extraTickets: 10, amount: 5 })
+            }
+            onPaymentConfirmed={(resultado) => {
+              const adicionadas = modalExpansao.extraTickets
+              setTotalTickets(
+                resultado.newTotalTickets ?? totalTickets + adicionadas
+              )
+              setCounts((c) => ({ ...c, available: c.available + adicionadas }))
+              setModalExpansao({ aberto: false, extraTickets: 10, amount: 5 })
+              setMensagemSucesso(
+                resultado.chargeType === 'PRO_PLAN'
+                  ? `Plano Pro ativado e +${adicionadas} cotas adicionadas à sua cartela!`
+                  : `Expansão efetivada! +${adicionadas} novos números já estão disponíveis na cartela.`
+              )
+            }}
+          />
+        )}
       </div>
     </>
   )
@@ -818,6 +917,7 @@ export const getServerSideProps: GetServerSideProps<GestaoRifaProps> = async (
         slug: rifa.slug,
         title: rifa.title,
         status: rifa.status,
+        boardType: rifa.boardType,
         totalTickets: rifa.totalTickets,
         ticketPrice: Number(rifa.ticketPrice),
       },

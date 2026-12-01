@@ -4,7 +4,10 @@ import { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { authOptions } from '@/server/auth'
 import { prisma } from '@/server/db'
-import { usuarioPodePublicarRifa } from '@/server/services/billingService'
+import {
+  calcularValorPublicacaoRifa,
+  usuarioPodePublicarRifa,
+} from '@/server/services/billingService'
 import { reagendarLembretesSorteio } from '@/server/services/notificationService'
 
 // Esquema completo de edição de uma rifa existente pelo organizador
@@ -98,18 +101,23 @@ export default async function handler(
         : rifa.manualPixKey
     const statusFinal = dados.status ?? rifa.status
 
-    // Se o organizador está tentando publicar a rifa, verifica Preço Único ou Plano Pro ativo
+    // Se o organizador está tentando publicar a rifa, libera grátis até 10 cotas ou exige expansão/Pro
     if (dados.status === 'ACTIVE' && rifa.status !== 'ACTIVE') {
       const podePublicar = await usuarioPodePublicarRifa(
         session.user.id,
+        rifa.totalTickets,
         rifa.publicationPaid
       )
       if (!podePublicar) {
+        const valorExpansao = calcularValorPublicacaoRifa(rifa.totalTickets)
         return res.status(402).json({
-          error:
-            'Para publicar esta rifa, conclua o Preço Único (R$ 19,90) ou ative o Plano Organizador Pro.',
+          error: `Cartelas acima de 10 cotas exigem pagamento de expansão (R$ ${valorExpansao
+            .toFixed(2)
+            .replace('.', ',')}) ou Plano Organizador Pro.`,
           requiresPayment: true,
           raffleId: rifa.id,
+          totalTickets: rifa.totalTickets,
+          expansionAmount: valorExpansao,
         })
       }
     }

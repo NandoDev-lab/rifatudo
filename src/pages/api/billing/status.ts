@@ -2,14 +2,17 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { getServerSession } from 'next-auth/next'
 import { authOptions } from '@/server/auth'
 import {
+  LIMITE_GRATUITO_COTAS,
+  MAX_COTAS_CARTELA,
   obterStatusPlanoUsuario,
+  PASSO_COTAS,
   PLANO_PRO_VALOR,
-  PRECO_UNICO_VALOR,
+  VALOR_POR_BLOCO_10_COTAS,
 } from '@/server/services/billingService'
 
 /**
  * Endpoint GET /api/billing/status
- * Retorna o plano atual do organizador autenticado e os preços vigentes da plataforma.
+ * Retorna o plano atual do organizador autenticado, limites de cotas e valores vigentes.
  */
 export default async function handler(
   req: NextApiRequest,
@@ -28,8 +31,13 @@ export default async function handler(
   const plan = await obterStatusPlanoUsuario(session.user.id)
   return res.status(200).json({
     plan,
+    limits: {
+      freeTicketLimit: LIMITE_GRATUITO_COTAS,
+      ticketStep: PASSO_COTAS,
+      maxTickets: MAX_COTAS_CARTELA,
+    },
     prices: {
-      singleRaffle: PRECO_UNICO_VALOR,
+      perTenExtraTickets: VALOR_POR_BLOCO_10_COTAS,
       proPlan: PLANO_PRO_VALOR,
     },
   })

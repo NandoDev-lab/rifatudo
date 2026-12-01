@@ -39,6 +39,7 @@ interface RifaPublicadaResultado {
   title: string
   status: string
   totalTickets: number
+  expansionAmount?: number
 }
 
 // Metadados das 4 etapas do wizard
@@ -66,7 +67,7 @@ const RASCUNHO_INICIAL: RascunhoRifa = {
   titulo: '',
   descricao: '',
   precoCota: '10,00',
-  quantidadeCotas: '100',
+  quantidadeCotas: '10',
   visibilidade: 'PUBLICA',
   modoPagamento: 'AMBOS',
   chavePix: '',
@@ -165,6 +166,7 @@ export default function Menu() {
       const dados = (await resposta.json()) as {
         error?: string
         requiresBilling?: boolean
+        expansionAmount?: number
         raffle?: RifaPublicadaResultado
       }
 
@@ -174,8 +176,11 @@ export default function Menu() {
       }
 
       if (dados.requiresBilling) {
-        // Abre o checkout da plataforma (Preço Único ou Plano Pro) para liberar a publicação
-        setRifaAguardandoPagamento(dados.raffle)
+        // Abre o checkout da plataforma (expansão acima de 10 cotas ou Plano Pro)
+        setRifaAguardandoPagamento({
+          ...dados.raffle,
+          expansionAmount: dados.expansionAmount,
+        })
         return
       }
 
@@ -336,11 +341,14 @@ export default function Menu() {
         </div>
       </div>
 
-      {/* Modal de Checkout da Plataforma (Preço Único R$ 19,90 ou Plano Pro R$ 49,90/mês) */}
+      {/* Modal de Checkout da Plataforma (Expansão acima de 10 cotas ou Plano Pro) */}
       {rifaAguardandoPagamento && (
         <PlatformBillingModal
+          mode="PUBLISH"
           raffleId={rifaAguardandoPagamento.id}
           raffleTitle={rifaAguardandoPagamento.title}
+          totalTickets={rifaAguardandoPagamento.totalTickets}
+          singleChargeAmount={rifaAguardandoPagamento.expansionAmount}
           onClose={() => {
             // Se fechar sem pagar, mantém salva em rascunho e exibe a tela de confirmação
             setRifaCriada(rifaAguardandoPagamento)

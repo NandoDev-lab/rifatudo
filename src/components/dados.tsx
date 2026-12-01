@@ -8,6 +8,9 @@ interface DadosProps {
   onAtualizar: (parcial: Partial<RascunhoRifa>) => void
 }
 
+// Opções oficiais de cartela numérica: de 10 em 10 até o máximo de 100 números
+const OPCOES_COTAS_NUMERICAS = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100]
+
 /**
  * Etapa final do criador de rifas: título, descrição, preço/quantidade de cotas,
  * visibilidade (pública ou privada) e modalidade de pagamento (Pix manual/automático).
@@ -17,6 +20,10 @@ export default function Dados({ rascunho, onAtualizar }: DadosProps) {
     TEMAS_DISPONIVEIS.find((t) => t.id === rascunho.temaId)?.nome || rascunho.temaId
 
   const totalNomes = extrairNomesUnicos(rascunho.nomesPersonalizados).length
+  const totalNumerico = Number(rascunho.quantidadeCotas) || 10
+  const totalAtual = rascunho.tipoCartela === 'nomes' ? totalNomes : totalNumerico
+  const taxaExpansaoEstimada =
+    totalAtual > 10 ? Math.ceil((totalAtual - 10) / 10) * 5 : 0
 
   const resumoPremio =
     rascunho.tipoPremio === 'dinheiro'
@@ -71,8 +78,8 @@ export default function Dados({ rascunho, onAtualizar }: DadosProps) {
         <div className={style.field}>
           <label htmlFor="qtd_cotas">
             {rascunho.tipoCartela === 'nomes'
-              ? 'Quantidade de cotas (pelos nomes cadastrados)'
-              : 'Quantidade de cotas (números)'}
+              ? 'Quantidade de cotas (pelos nomes cadastrados — máx. 100)'
+              : 'Quantidade de cotas (de 10 em 10, máx. 100)'}
           </label>
           {rascunho.tipoCartela === 'nomes' ? (
             <input
@@ -83,15 +90,29 @@ export default function Dados({ rascunho, onAtualizar }: DadosProps) {
               readOnly
             />
           ) : (
-            <input
+            <select
               id="qtd_cotas"
-              type="number"
-              min={2}
-              max={10000}
               className={style.input}
-              value={rascunho.quantidadeCotas}
+              value={
+                OPCOES_COTAS_NUMERICAS.includes(totalNumerico)
+                  ? String(totalNumerico)
+                  : '10'
+              }
               onChange={(e) => onAtualizar({ quantidadeCotas: e.target.value })}
-            />
+            >
+              {OPCOES_COTAS_NUMERICAS.map((qtd) => {
+                const taxa = qtd <= 10 ? 0 : ((qtd - 10) / 10) * 5
+                return (
+                  <option key={qtd} value={String(qtd)}>
+                    {qtd === 10
+                      ? '10 números — Grátis (rifas ilimitadas)'
+                      : `${qtd} números — +R$ ${taxa
+                          .toFixed(2)
+                          .replace('.', ',')} avulso (ou Grátis no Pro)`}
+                  </option>
+                )
+              })}
+            </select>
           )}
         </div>
 
@@ -202,8 +223,20 @@ export default function Dados({ rascunho, onAtualizar }: DadosProps) {
           </span>
         </div>
         <p className={style.note}>
-          Clique em <strong>Salvar rascunho</strong> para guardar sem divulgar ou em{' '}
-          <strong>Publicar rifa</strong> para gerar a cartela ativa imediatamente.
+          {taxaExpansaoEstimada === 0 ? (
+            <>
+              Esta cartela tem <strong>até 10 cotas</strong> e pode ser{' '}
+              <strong>publicada gratuitamente</strong> agora (você pode criar quantas rifas quiser e adicionar +10 cotas depois no painel, até o máximo de 100).
+            </>
+          ) : (
+            <>
+              Cartela com <strong>{totalAtual} cotas</strong>: as 10 primeiras são grátis; no plano gratuito a publicação custa{' '}
+              <strong>
+                R$ {taxaExpansaoEstimada.toFixed(2).replace('.', ',')}
+              </strong>{' '}
+              (R$ 5,00 por bloco de +10 cotas) ou sai <strong>grátis no Plano Pro</strong>.
+            </>
+          )}
         </p>
       </div>
     </div>

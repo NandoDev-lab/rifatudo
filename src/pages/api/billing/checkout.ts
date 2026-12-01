@@ -5,14 +5,17 @@ import { authOptions } from '@/server/auth'
 import { criarCobrancaPlataforma } from '@/server/services/billingService'
 
 const esquemaCheckout = z.object({
-  chargeType: z.enum(['SINGLE_RAFFLE', 'PRO_PLAN']),
+  chargeType: z.enum(['SINGLE_RAFFLE', 'EXPAND_TICKETS', 'PRO_PLAN']),
   raffleId: z.string().trim().optional(),
+  extraTickets: z.coerce.number().int().min(0).max(100).optional(),
 })
 
 /**
  * Endpoint POST /api/billing/checkout
- * Gera uma cobrança Pix (QR Code + BR Code) para Preço Único (R$ 19,90)
- * ou assinatura do Plano Organizador Pro (R$ 49,90/mês).
+ * Gera cobrança Pix (QR Code + BR Code) para:
+ * - SINGLE_RAFFLE: liberar cartela acima de 10 cotas (R$ 5,00 por bloco de +10 extras)
+ * - EXPAND_TICKETS: adicionar +10 (ou múltiplo de 10) novas cotas em rifa já existente (máx. 100)
+ * - PRO_PLAN: Plano Organizador Pro (R$ 49,90 / 30 dias, até 100 cotas em rifas ilimitadas)
  */
 export default async function handler(
   req: NextApiRequest,
@@ -38,6 +41,7 @@ export default async function handler(
       userId: session.user.id,
       chargeType: validacao.data.chargeType,
       raffleId: validacao.data.raffleId,
+      extraTickets: validacao.data.extraTickets,
     })
 
     return res.status(201).json({ charge })

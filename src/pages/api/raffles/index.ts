@@ -6,7 +6,13 @@ import {
   criarRifaComCotas,
   listarRifasDoOrganizador,
 } from '@/server/services/raffleService'
-import { obterStatusPlanoUsuario } from '@/server/services/billingService'
+import {
+  calcularValorPublicacaoRifa,
+  LIMITE_GRATUITO_COTAS,
+  MAX_COTAS_CARTELA,
+  obterStatusPlanoUsuario,
+  PASSO_COTAS,
+} from '@/server/services/billingService'
 
 // Converte string monetária em formato brasileiro ("1.500,50" ou "15.50") para número
 function parseValorMonetario(valor: unknown): number {
@@ -40,7 +46,12 @@ const esquemaCriarRifa = z
     prizeCashValue: z.union([z.string(), z.number()]).optional().nullable(),
     prizeImageUrl: z.string().trim().max(500).optional().nullable(),
     ticketPrice: z.union([z.string(), z.number()]),
-    totalTickets: z.coerce.number().int().min(2).max(10000).default(100),
+    totalTickets: z.coerce
+      .number()
+      .int()
+      .min(2)
+      .max(MAX_COTAS_CARTELA, `A cartela permite no máximo ${MAX_COTAS_CARTELA} cotas.`)
+      .default(10),
     customNames: z.array(z.string()).optional(),
     visibility: z.enum(['PUBLIC', 'UNLISTED']).default('PUBLIC'),
     paymentMode: z.enum(['MANUAL', 'AUTO', 'BOTH']).default('BOTH'),
@@ -88,6 +99,20 @@ const esquemaCriarRifa = z
       })
     }
 
+    if (dados.boardType === 'NUMBERS') {
+      if (
+        dados.totalTickets < PASSO_COTAS ||
+        dados.totalTickets > MAX_COTAS_CARTELA ||
+        dados.totalTickets % PASSO_COTAS !== 0
+      ) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['totalTickets'],
+          message: `Escolha a quantidade de números de 10 em 10 (entre ${PASSO_COTAS} e ${MAX_COTAS_CARTELA}).`,
+        })
+      }
+    }
+
     if (dados.boardType === 'NAMES') {
       const nomesValidos = (dados.customNames ?? [])
         .map((n) => n.trim())
@@ -97,6 +122,12 @@ const esquemaCriarRifa = z
           code: z.ZodIssueCode.custom,
           path: ['customNames'],
           message: 'Informe pelo menos 2 nomes para gerar a cartela de nomes.',
+        })
+      } else if (nomesValidos.length > MAX_COTAS_CARTELA) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['customNames'],
+          message: `A cartela suporta no máximo ${MAX_COTAS_CARTELA} nomes.`,
         })
       }
     }
@@ -151,10 +182,24 @@ export default async function handler(
     }
 
     try {
-      // Verifica se o organizador já possui Plano Pro ativo para publicação imediata
+      // Regra de negócio: até 10 cotas é 100% GRÁTIS em rifas ilimitadas!
+      // Acima de 10 cotas (de 10 em 10 até 100), exige Plano Pro ativo ou pagamento por blocos extras.
+      const totalEfetivo =
+        dados.boardType === 'NAMES'
+          ? Array.from(
+              new Set(
+                (dados.customNames ?? [])
+                  .map((n) => n.trim().toLowerCase())
+                  .filter(Boolean)
+              )
+            ).length
+          : dados.totalTickets
+
       const plano = await obterStatusPlanoUsuario(session.user.id)
-      const exigePagamentoPublicacao = dados.publishNow && !plano.isProActive
-      const publicarAgora = dados.publishNow && plano.isProActive
+      const dentroDoLimiteGratuito = totalEfetivo <= LIMITE_GRATUITO_COTAS
+      const liberadaSemCobranca = dentroDoLimiteGratuito || plano.isProActive
+      const exigePagamentoPublicacao = dados.publishNow && !liberadaSemCobranca
+      const publicarAgora = dados.publishNow && liberadaSemCobranca
 
       const rifa = await criarRifaComCotas({
         ownerId: session.user.id,
@@ -167,7 +212,7 @@ export default async function handler(
         prizeCashValue,
         prizeImageUrl: dados.prizeImageUrl || null,
         ticketPrice,
-        totalTickets: dados.totalTickets,
+        totalTickets: totalEfetivo,
         customNames: dados.customNames,
         visibility: dados.visibility,
         paymentMode: dados.paymentMode,
@@ -178,13 +223,20 @@ export default async function handler(
         publicationPaid: publicarAgora,
       })
 
+      const valorExpansao = calcularValorPublicacaoRifa(rifa.totalTickets)
+
       return res.status(201).json({
         message: publicarAgora
-          ? 'Rifa publicada com sucesso pelo seu Plano Pro!'
+          ? dentroDoLimiteGratuito
+            ? 'Rifa publicada gratuitamente (até 10 cotas)!'
+            : 'Rifa publicada com sucesso pelo seu Plano Pro!'
           : exigePagamentoPublicacao
-          ? 'Rifa salva como rascunho! Escolha Preço Único ou Plano Pro para publicar.'
+          ? `Rifa salva como rascunho! Efetive a expansão das cotas extras (R$ ${valorExpansao.toFixed(
+              2
+            )}) ou ative o Plano Pro para publicar.`
           : 'Rascunho salvo com sucesso!',
         requiresBilling: exigePagamentoPublicacao,
+        expansionAmount: valorExpansao,
         raffle: {
           id: rifa.id,
           slug: rifa.slug,

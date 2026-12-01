@@ -1,5 +1,6 @@
 import crypto from 'node:crypto'
 import {
+  BoardType,
   PlanTier,
   PlatformChargeStatus,
   PlatformChargeType,
@@ -12,15 +13,37 @@ import {
   gerarQrCodeDataUrl,
 } from '@/server/providers/pixProvider'
 
-// Valores oficiais dos planos da plataforma RifaTudo
-export const PRECO_UNICO_VALOR = 19.9
-export const PLANO_PRO_VALOR = 49.9
+// Regras de negócio oficiais de cotas e monetização do RifaTudo
+export const LIMITE_GRATUITO_COTAS = 10 // Até 10 cotas na cartela: 100% gratuito em rifas ilimitadas
+export const PASSO_COTAS = 10 // Cotas numéricas sempre em múltiplos de 10 (10, 20, 30... 100)
+export const MAX_COTAS_CARTELA = 100 // Limite máximo de números/cotas por cartela
+export const VALOR_POR_BLOCO_10_COTAS = 5.0 // R$ 5,00 por cada bloco adicional de +10 cotas acima de 10
+export const PLANO_PRO_VALOR = 49.9 // R$ 49,90/mês liberando até 100 cotas em rifas ilimitadas
 const PLANO_PRO_DURACAO_DIAS = 30
 
 export interface StatusPlanoUsuario {
   planTier: PlanTier
   isProActive: boolean
   planExpiresAt: string | null
+}
+
+/**
+ * Calcula o valor de expansão para uma quantidade de cotas extras (R$ 5,00 a cada +10 cotas).
+ */
+export function calcularValorExpansaoCotas(cotasExtras: number): number {
+  if (cotasExtras <= 0) return 0
+  const blocos = Math.ceil(cotasExtras / PASSO_COTAS)
+  return Number((blocos * VALOR_POR_BLOCO_10_COTAS).toFixed(2))
+}
+
+/**
+ * Calcula o valor para publicar uma rifa fora do Plano Pro:
+ * - Até 10 cotas: R$ 0,00 (gratuito em rifas ilimitadas).
+ * - De 20 a 100 cotas: R$ 5,00 por cada bloco de +10 cotas extras além das 10 gratuitas.
+ */
+export function calcularValorPublicacaoRifa(totalTickets: number): number {
+  if (totalTickets <= LIMITE_GRATUITO_COTAS) return 0
+  return calcularValorExpansaoCotas(totalTickets - LIMITE_GRATUITO_COTAS)
 }
 
 /**
@@ -53,60 +76,194 @@ export async function obterStatusPlanoUsuario(
 }
 
 /**
- * Verifica se o organizador já tem direito de publicar uma rifa
- * (Plano Pro ativo ou taxa de Preço Único já quitada na rifa).
+ * Verifica se o organizador pode publicar a rifa sem pagamento adicional:
+ * - Até 10 cotas: sempre gratuito (rifas ilimitadas);
+ * - Acima de 10 cotas: requer Plano Pro ativo ou pagamento da expansão já quitado.
  */
 export async function usuarioPodePublicarRifa(
   userId: string,
+  totalTickets: number,
   rafflePublicationPaid: boolean
 ): Promise<boolean> {
+  if (totalTickets <= LIMITE_GRATUITO_COTAS) return true
   if (rafflePublicationPaid) return true
   const plano = await obterStatusPlanoUsuario(userId)
   return plano.isProActive
 }
 
 /**
- * Cria uma cobrança Pix da plataforma (Preço Único R$ 19,90 ou Plano Pro R$ 49,90/mês)
- * retornando BR Code EMV + QR Code escaneável + flag de modo simulador local.
+ * Adiciona novas cotas numéricas (em blocos de 10 até o máximo de 100) dentro de uma transação Prisma,
+ * preservando o padrão de formatação dos códigos já existentes na rifa.
+ */
+export async function adicionarCotasNumericasNaTransacao(
+  tx: Prisma.TransactionClient,
+  raffleId: string,
+  extraTickets: number
+): Promise<{ novoTotal: number; codigosAdicionados: string[] }> {
+  const rifa = await tx.raffle.findUnique({
+    where: { id: raffleId },
+    include: {
+      tickets: {
+        select: { code: true },
+      },
+    },
+  })
+
+  if (!rifa) {
+    throw new Error('Rifa não encontrada para expansão.')
+  }
+
+  if (rifa.boardType !== BoardType.NUMBERS) {
+    throw new Error('A expansão automática de +10 números está disponível para Cartela de Números.')
+  }
+
+  if (rifa.status === RaffleStatus.COMPLETED) {
+    throw new Error('Não é possível adicionar cotas a uma rifa que já foi sorteada.')
+  }
+
+  if (extraTickets < PASSO_COTAS || extraTickets % PASSO_COTAS !== 0) {
+    throw new Error('O aumento de cotas deve ser sempre de 10 em 10.')
+  }
+
+  const novoTotal = rifa.totalTickets + extraTickets
+  if (novoTotal > MAX_COTAS_CARTELA) {
+    throw new Error(
+      `O limite máximo da cartela é de ${MAX_COTAS_CARTELA} números (restam ${
+        MAX_COTAS_CARTELA - rifa.totalTickets
+      } disponíveis para expandir).`
+    )
+  }
+
+  // Descobre o maior número já existente e o tamanho de padding (padrão 3 dígitos: "001".."100")
+  let maiorNumero = 0
+  let padLength = 3
+  for (const t of rifa.tickets) {
+    const n = Number.parseInt(t.code, 10)
+    if (Number.isFinite(n) && n > maiorNumero) {
+      maiorNumero = n
+    }
+    if (t.code.length === 2 && maiorNumero < 100) {
+      padLength = 2
+    }
+  }
+
+  const codigosExistentes = new Set(rifa.tickets.map((t) => t.code))
+  const codigosAdicionados: string[] = []
+
+  for (let i = 1; i <= extraTickets; i++) {
+    const proximoNumero = maiorNumero + i
+    const codigo = String(proximoNumero).padStart(padLength, '0')
+    if (!codigosExistentes.has(codigo)) {
+      codigosAdicionados.push(codigo)
+    }
+  }
+
+  await tx.ticket.createMany({
+    data: codigosAdicionados.map((code) => ({
+      raffleId: rifa.id,
+      code,
+    })),
+  })
+
+  await tx.raffle.update({
+    where: { id: rifa.id },
+    data: {
+      totalTickets: novoTotal,
+      publicationPaid: true,
+    },
+  })
+
+  return { novoTotal, codigosAdicionados }
+}
+
+/**
+ * Cria uma cobrança Pix da plataforma:
+ * - SINGLE_RAFFLE: libera publicação de rifa com 20..100 cotas (R$ 5,00 por bloco de +10 extras)
+ * - EXPAND_TICKETS: adiciona +10 (ou múltiplo de 10) cotas em rifa existente até o máximo de 100
+ * - PRO_PLAN: ativa Plano Organizador Pro (R$ 49,90 / 30 dias) liberando até 100 cotas em rifas ilimitadas
  */
 export async function criarCobrancaPlataforma({
   userId,
   chargeType,
   raffleId,
+  extraTickets = 0,
 }: {
   userId: string
   chargeType: PlatformChargeType
   raffleId?: string
+  extraTickets?: number
 }) {
+  let amount = PLANO_PRO_VALOR
+  let cotasExtrasGravadas = 0
+
   if (chargeType === PlatformChargeType.SINGLE_RAFFLE) {
     if (!raffleId) {
-      throw new Error('Informe qual rifa será liberada pelo Preço Único.')
+      throw new Error('Informe qual rifa será liberada.')
     }
     const rifa = await prisma.raffle.findUnique({
       where: { id: raffleId },
-      select: { id: true, ownerId: true, publicationPaid: true },
+      select: { id: true, ownerId: true, totalTickets: true, publicationPaid: true },
     })
     if (!rifa || rifa.ownerId !== userId) {
       throw new Error('Rifa não encontrada ou sem permissão.')
     }
-    if (rifa.publicationPaid) {
-      throw new Error('A publicação desta rifa já foi paga anteriormente.')
+    if (rifa.totalTickets <= LIMITE_GRATUITO_COTAS || rifa.publicationPaid) {
+      throw new Error('Esta rifa já está liberada para publicação gratuita.')
     }
-  } else if (raffleId) {
-    // Valida que a rifa opcional vinculada pertence ao usuário
+    cotasExtrasGravadas = rifa.totalTickets - LIMITE_GRATUITO_COTAS
+    amount = calcularValorPublicacaoRifa(rifa.totalTickets)
+  } else if (chargeType === PlatformChargeType.EXPAND_TICKETS) {
+    if (!raffleId) {
+      throw new Error('Informe a rifa que receberá as novas cotas.')
+    }
+    if (extraTickets < PASSO_COTAS || extraTickets % PASSO_COTAS !== 0) {
+      throw new Error('Escolha um acréscimo em múltiplos de 10 cotas.')
+    }
     const rifa = await prisma.raffle.findUnique({
       where: { id: raffleId },
-      select: { id: true, ownerId: true },
+      select: {
+        id: true,
+        ownerId: true,
+        boardType: true,
+        totalTickets: true,
+        status: true,
+      },
+    })
+    if (!rifa || rifa.ownerId !== userId) {
+      throw new Error('Rifa não encontrada ou sem permissão.')
+    }
+    if (rifa.boardType !== BoardType.NUMBERS) {
+      throw new Error('A adição de +10 cotas é aplicável à Cartela de Números.')
+    }
+    if (rifa.status === RaffleStatus.COMPLETED) {
+      throw new Error('Não é possível expandir uma rifa já sorteada.')
+    }
+    if (rifa.totalTickets + extraTickets > MAX_COTAS_CARTELA) {
+      throw new Error(`A cartela pode ter no máximo ${MAX_COTAS_CARTELA} números.`)
+    }
+
+    cotasExtrasGravadas = extraTickets
+    amount = calcularValorExpansaoCotas(extraTickets)
+  } else if (raffleId) {
+    // Plano Pro opcionalmente vinculado a uma rifa em rascunho ou expansão pendente
+    const rifa = await prisma.raffle.findUnique({
+      where: { id: raffleId },
+      select: { id: true, ownerId: true, totalTickets: true },
     })
     if (!rifa || rifa.ownerId !== userId) {
       throw new Error('Rifa vinculada inválida.')
     }
+    if (extraTickets > 0) {
+      if (
+        extraTickets % PASSO_COTAS !== 0 ||
+        rifa.totalTickets + extraTickets > MAX_COTAS_CARTELA
+      ) {
+        throw new Error(`Expansão inválida (máximo ${MAX_COTAS_CARTELA} números).`)
+      }
+      cotasExtrasGravadas = extraTickets
+    }
   }
 
-  const amount =
-    chargeType === PlatformChargeType.PRO_PLAN
-      ? PLANO_PRO_VALOR
-      : PRECO_UNICO_VALOR
   const providerRef = `plat_sim_${crypto.randomBytes(8).toString('hex')}`
 
   const qrCodePayload = gerarPayloadPixEmv({
@@ -123,6 +280,7 @@ export async function criarCobrancaPlataforma({
       userId,
       raffleId: raffleId || null,
       chargeType,
+      extraTickets: cotasExtrasGravadas,
       amount: new Prisma.Decimal(amount.toFixed(2)),
       status: PlatformChargeStatus.PENDING,
       providerRef,
@@ -134,6 +292,7 @@ export async function criarCobrancaPlataforma({
     id: charge.id,
     chargeType: charge.chargeType,
     raffleId: charge.raffleId,
+    extraTickets: charge.extraTickets,
     amount,
     status: charge.status,
     providerRef: charge.providerRef,
@@ -144,10 +303,10 @@ export async function criarCobrancaPlataforma({
 }
 
 /**
- * Efetiva uma cobrança da plataforma (botão simulador em ambiente local ou webhook real):
- * - Marca PlatformCharge como PAID;
- * - Se SINGLE_RAFFLE: marca publicationPaid = true e publica a rifa para ACTIVE;
- * - Se PRO_PLAN: ativa/estende Plano Organizador Pro por 30 dias e publica eventual rifa vinculada.
+ * Efetiva uma cobrança da plataforma (botão simulador local ou webhook real):
+ * - SINGLE_RAFFLE: marca publicationPaid = true e publica a rifa para ACTIVE;
+ * - EXPAND_TICKETS: gera atomicamente as +10 (ou múltiplo de 10) novas cotas no banco;
+ * - PRO_PLAN: ativa Plano Pro por 30 dias, publica eventual rifa e/ou aplica expansão pendente.
  */
 export async function confirmarCobrancaPlataforma({
   userId,
@@ -165,6 +324,7 @@ export async function confirmarCobrancaPlataforma({
           id: true,
           slug: true,
           status: true,
+          totalTickets: true,
           paymentMode: true,
           manualPixKey: true,
         },
@@ -182,6 +342,8 @@ export async function confirmarCobrancaPlataforma({
       chargeType: cobranca.chargeType,
       alreadyPaid: true,
       publishedRaffleSlug: cobranca.raffle?.slug ?? null,
+      newTotalTickets: cobranca.raffle?.totalTickets ?? null,
+      planExpiresAt: null,
     }
   }
 
@@ -198,7 +360,6 @@ export async function confirmarCobrancaPlataforma({
 
     let planExpiresAtIso: string | null = null
     if (cobranca.chargeType === PlatformChargeType.PRO_PLAN) {
-      // Se já tinha Pro ativo, soma 30 dias sobre a data atual de vencimento
       const base =
         cobranca.user.planExpiresAt && cobranca.user.planExpiresAt > agora
           ? cobranca.user.planExpiresAt
@@ -218,21 +379,40 @@ export async function confirmarCobrancaPlataforma({
     }
 
     let publishedRaffleSlug: string | null = null
-    if (cobranca.raffle && cobranca.raffle.status !== RaffleStatus.COMPLETED) {
-      const exigePixManual =
-        cobranca.raffle.paymentMode === 'MANUAL' ||
-        cobranca.raffle.paymentMode === 'BOTH'
-      const podeAtivarAgora =
-        !exigePixManual || Boolean(cobranca.raffle.manualPixKey)
+    let newTotalTickets: number | null = null
 
-      const atualizada = await tx.raffle.update({
-        where: { id: cobranca.raffle.id },
-        data: {
-          publicationPaid: true,
-          ...(podeAtivarAgora ? { status: RaffleStatus.ACTIVE } : {}),
-        },
-      })
-      publishedRaffleSlug = atualizada.slug
+    if (cobranca.raffle && cobranca.raffle.status !== RaffleStatus.COMPLETED) {
+      // Se for expansão de cotas (ou Pro contratado durante tentativa de expansão)
+      if (
+        cobranca.chargeType === PlatformChargeType.EXPAND_TICKETS ||
+        (cobranca.chargeType === PlatformChargeType.PRO_PLAN &&
+          cobranca.extraTickets > 0)
+      ) {
+        const exp = await adicionarCotasNumericasNaTransacao(
+          tx,
+          cobranca.raffle.id,
+          cobranca.extraTickets
+        )
+        newTotalTickets = exp.novoTotal
+        publishedRaffleSlug = cobranca.raffle.slug
+      } else {
+        // Libera publicação da rifa em rascunho (acima de 10 cotas)
+        const exigePixManual =
+          cobranca.raffle.paymentMode === 'MANUAL' ||
+          cobranca.raffle.paymentMode === 'BOTH'
+        const podeAtivarAgora =
+          !exigePixManual || Boolean(cobranca.raffle.manualPixKey)
+
+        const atualizada = await tx.raffle.update({
+          where: { id: cobranca.raffle.id },
+          data: {
+            publicationPaid: true,
+            ...(podeAtivarAgora ? { status: RaffleStatus.ACTIVE } : {}),
+          },
+        })
+        publishedRaffleSlug = atualizada.slug
+        newTotalTickets = atualizada.totalTickets
+      }
     }
 
     return {
@@ -241,6 +421,7 @@ export async function confirmarCobrancaPlataforma({
       alreadyPaid: false,
       planExpiresAt: planExpiresAtIso,
       publishedRaffleSlug,
+      newTotalTickets,
     }
   })
 }

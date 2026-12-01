@@ -75,7 +75,7 @@ export default function Config({ rascunho, onAtualizar }: ConfigProps) {
               onClick={() => onAtualizar({ tipoCartela: 'numeros' })}
             >
               <strong>Cartela de Números</strong>
-              <span>Cotas numeradas (ex.: 001 a 100)</span>
+              <span>De 10 em 10 (até 100 números • 10 grátis)</span>
             </button>
 
             <button
@@ -115,7 +115,7 @@ export default function Config({ rascunho, onAtualizar }: ConfigProps) {
           />
 
           <span className={style.namesHint}>
-            Cada nome único gera uma cota exclusiva na cartela (mínimo 2 e máximo 500 nomes).
+            Cada nome único gera uma cota exclusiva na cartela (mínimo 2 e máximo 100 nomes — até 10 grátis).
           </span>
         </div>
       )}

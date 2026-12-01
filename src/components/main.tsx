@@ -262,38 +262,38 @@ export default function Main() {
 
         <div className={style.pricingGrid}>
           <div className={style.pricingCard}>
-            <h3>Preço Único</h3>
+            <h3>Gratuito + Expansão</h3>
             <p className={style.pricingDesc}>
-              Ideal para ações pontuais como chá-rifa, formatura ou rifa solidária.
+              Rifas ilimitadas grátis até 10 cotas. Aumente de 10 em 10 até 100 números quando precisar.
             </p>
             <div className={style.pricingValue}>
-              <strong>R$ 19,90</strong>
-              <span>/ por rifa publicada</span>
+              <strong>R$ 0,00</strong>
+              <span>/ até 10 cotas (+R$ 5 por +10)</span>
             </div>
             <ul className={style.pricingList}>
-              <li>✓ Página personalizada com temas prontos</li>
-              <li>✓ Cartela de números ou nomes</li>
-              <li>✓ Pix manual ou automático</li>
+              <li>✓ Rifas ilimitadas grátis com até 10 cotas</li>
+              <li>✓ Expansão de 10 em 10 até 100 números</li>
+              <li>✓ Pix manual ou automático sem comissão</li>
               <li>✓ Sorteador automático animado</li>
             </ul>
             <Link href="/register" className={style.secondaryBtn}>
-              Criar rifa avulsa
+              Criar rifa grátis
             </Link>
           </div>
 
           <div className={`${style.pricingCard} ${style.pricingFeatured}`}>
             <span className={style.featuredBadge}>Mais vantajoso</span>
-            <h3>Plano Organizador</h3>
+            <h3>Plano Organizador Pro</h3>
             <p className={style.pricingDesc}>
-              Para quem realiza campanhas recorrentes e quer destaque na vitrine pública.
+              Para quem realiza campanhas recorrentes de até 100 cotas sem pagar por expansões.
             </p>
             <div className={style.pricingValue}>
               <strong>R$ 49,90</strong>
               <span>/ mês</span>
             </div>
             <ul className={style.pricingList}>
-              <li>✓ Rifas simultâneas ilimitadas</li>
-              <li>✓ Destaque opcional na vitrine pública</li>
+              <li>✓ Rifas ilimitadas com até 100 cotas cada</li>
+              <li>✓ Expansão +10 cotas instantânea sem custo extra</li>
               <li>✓ Baixa automática via Pix com relatórios</li>
               <li>✓ Sorteador animado com certificado público</li>
             </ul>

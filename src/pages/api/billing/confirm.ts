@@ -42,7 +42,9 @@ export default async function handler(
       message:
         result.chargeType === 'PRO_PLAN'
           ? 'Plano Organizador Pro ativado com sucesso!'
-          : 'Taxa de publicação confirmada! Sua rifa já está no ar.',
+          : result.chargeType === 'EXPAND_TICKETS'
+          ? 'Expansão confirmada! Novas cotas adicionadas à sua cartela.'
+          : 'Expansão de publicação confirmada! Sua rifa já está no ar.',
       result,
     })
   } catch (erro) {

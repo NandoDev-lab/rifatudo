@@ -9,6 +9,10 @@ import {
 } from '@prisma/client'
 import { prisma } from '@/server/db'
 import { sincronizarExpiracoesRifa } from '@/server/services/orderService'
+import {
+  MAX_COTAS_CARTELA,
+  PASSO_COTAS,
+} from '@/server/services/billingService'
 
 // Dados já validados para criação de uma nova rifa no banco de dados
 export interface CriarRifaInput {
@@ -221,17 +225,26 @@ export function gerarCodigosCartela(
     if (nomesLimpos.length < 2) {
       throw new Error('Informe pelo menos 2 nomes distintos para a cartela de nomes.')
     }
-    if (nomesLimpos.length > 500) {
-      throw new Error('A cartela de nomes suporta no máximo 500 nomes por rifa.')
+    if (nomesLimpos.length > MAX_COTAS_CARTELA) {
+      throw new Error(`A cartela de nomes suporta no máximo ${MAX_COTAS_CARTELA} nomes por rifa.`)
     }
 
     return nomesLimpos
   }
 
-  // Cartela numérica: define a quantidade de dígitos (mínimo 2: "01" .. "99", "001" .. "999")
-  const digitos = Math.max(2, String(totalTickets).length)
+  // Cartela numérica: múltiplos de 10 entre 10 e 100, padronizados com 3 dígitos ("001".."100")
+  if (
+    totalTickets < PASSO_COTAS ||
+    totalTickets > MAX_COTAS_CARTELA ||
+    totalTickets % PASSO_COTAS !== 0
+  ) {
+    throw new Error(
+      `A quantidade de números deve ser de 10 em 10, entre ${PASSO_COTAS} e ${MAX_COTAS_CARTELA}.`
+    )
+  }
+
   return Array.from({ length: totalTickets }, (_, indice) =>
-    String(indice + 1).padStart(digitos, '0')
+    String(indice + 1).padStart(3, '0')
   )
 }
 

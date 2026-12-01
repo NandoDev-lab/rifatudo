@@ -47,6 +47,8 @@ export default function DashboardPage({
     aberto: boolean
     raffleId?: string
     raffleTitle?: string
+    totalTickets?: number
+    singleChargeAmount?: number
   }>({ aberto: false })
   const [copiadoId, setCopiadoId] = useState<string | null>(null)
   const [ocupadoId, setOcupadoId] = useState<string | null>(null)
@@ -86,13 +88,17 @@ export default function DashboardPage({
       const dados = (await resposta.json()) as {
         error?: string
         requiresPayment?: boolean
+        totalTickets?: number
+        expansionAmount?: number
       }
       if (resposta.status === 402 && dados.requiresPayment) {
-        // Abre o checkout (Preço Único ou Plano Pro) para liberar a publicação
+        // Abre o checkout (expansão acima de 10 cotas ou Plano Pro) para liberar a publicação
         setModalBilling({
           aberto: true,
           raffleId: rifa.id,
           raffleTitle: rifa.title,
+          totalTickets: dados.totalTickets ?? rifa.totalTickets,
+          singleChargeAmount: dados.expansionAmount,
         })
         return
       }
@@ -169,15 +175,15 @@ export default function DashboardPage({
             <div>
               <h2>
                 {plano.isProActive
-                  ? '★ Plano Organizador Pro Ativo'
-                  : 'Plano Gratuito (Rascunhos livres • Preço Único R$ 19,90/rifa)'}
+                  ? '★ Plano Organizador Pro Ativo (até 100 cotas ilimitadas)'
+                  : 'Plano Gratuito (Rifas ilimitadas grátis até 10 cotas)'}
               </h2>
               <p>
                 {plano.isProActive && plano.planExpiresAt
-                  ? `Publicações ilimitadas liberadas até ${new Date(
+                  ? `Rifas ilimitadas com até 100 números e expansão +10 instantânea liberadas até ${new Date(
                       plano.planExpiresAt
                     ).toLocaleDateString('pt-BR')}.`
-                  : 'Publique rifas avulsas por R$ 19,90 ou ative o Plano Organizador Pro (R$ 49,90/mês) para campanhas ilimitadas.'}
+                  : 'Crie e publique quantas rifas quiser com até 10 cotas grátis! Expanda de 10 em 10 até 100 números por R$ 5,00/bloco ou ative o Plano Pro (R$ 49,90/mês).'}
               </p>
             </div>
 
@@ -364,11 +370,14 @@ export default function DashboardPage({
           )}
         </main>
 
-        {/* Modal de Checkout da Plataforma (Preço Único ou Plano Organizador Pro) */}
+        {/* Modal de Checkout da Plataforma (Expansão acima de 10 cotas ou Plano Organizador Pro) */}
         {modalBilling.aberto && (
           <PlatformBillingModal
+            mode={modalBilling.raffleId ? 'PUBLISH' : 'PRO_ONLY'}
             raffleId={modalBilling.raffleId}
             raffleTitle={modalBilling.raffleTitle}
+            totalTickets={modalBilling.totalTickets}
+            singleChargeAmount={modalBilling.singleChargeAmount}
             onClose={() => setModalBilling({ aberto: false })}
             onPaymentConfirmed={(resultado) => {
               if (resultado.chargeType === 'PRO_PLAN') {

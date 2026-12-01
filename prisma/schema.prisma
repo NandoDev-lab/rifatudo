@@ -99,8 +99,9 @@ enum PlanTier {
 
 // Tipo de cobrança da plataforma RifaTudo
 enum PlatformChargeType {
-  SINGLE_RAFFLE // Taxa avulsa de R$ 19,90 para liberar 1 rifa
-  PRO_PLAN      // Assinatura mensal de R$ 49,90 para publicações ilimitadas
+  SINGLE_RAFFLE // Expansão/liberação de cotas acima de 10 na publicação (R$ 5,00 por bloco de +10)
+  EXPAND_TICKETS // Adição de +10 cotas extras em uma rifa já existente (até o teto de 100)
+  PRO_PLAN      // Assinatura mensal de R$ 49,90 liberando até 100 cotas em rifas ilimitadas
 }
 
 // Status da cobrança da plataforma
@@ -290,12 +291,13 @@ model PasswordResetToken {
   @@index([userId])
 }
 
-// Cobrança da plataforma RifaTudo (Preço Único por rifa ou Plano Organizador Pro)
+// Cobrança da plataforma RifaTudo (expansão de cotas de 10 em 10 ou Plano Organizador Pro)
 model PlatformCharge {
   id            String               @id @default(cuid())
   userId        String
   raffleId      String?
   chargeType    PlatformChargeType
+  extraTickets  Int                  @default(0) // Quantidade de cotas extras compradas (múltiplo de 10)
   amount        Decimal              @db.Decimal(10, 2)
   status        PlatformChargeStatus @default(PENDING)
   providerRef   String               @unique

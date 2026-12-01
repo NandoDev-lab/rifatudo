@@ -1,25 +1,38 @@
 import { useState } from 'react'
 import style from '@/styles/rafflePublic.module.css'
 
+export type TipoCobrancaPlataforma =
+  | 'SINGLE_RAFFLE'
+  | 'EXPAND_TICKETS'
+  | 'PRO_PLAN'
+
 interface CobrancaGerada {
   id: string
-  chargeType: 'SINGLE_RAFFLE' | 'PRO_PLAN'
+  chargeType: TipoCobrancaPlataforma
   raffleId: string | null
+  extraTickets: number
   amount: number
   qrCodePayload: string
   qrCodeImage: string
   isSimulated: boolean
 }
 
+export interface ResultadoConfirmacaoBilling {
+  chargeType: TipoCobrancaPlataforma
+  publishedRaffleSlug: string | null
+  newTotalTickets: number | null
+  planExpiresAt: string | null
+}
+
 interface PlatformBillingModalProps {
+  mode?: 'PUBLISH' | 'EXPAND' | 'PRO_ONLY'
   raffleId?: string
   raffleTitle?: string
+  totalTickets?: number
+  extraTickets?: number
+  singleChargeAmount?: number
   onClose: () => void
-  onPaymentConfirmed: (resultado: {
-    chargeType: 'SINGLE_RAFFLE' | 'PRO_PLAN'
-    publishedRaffleSlug: string | null
-    planExpiresAt: string | null
-  }) => void
+  onPaymentConfirmed: (resultado: ResultadoConfirmacaoBilling) => void
 }
 
 function formatarReal(valor: number): string {
@@ -30,18 +43,39 @@ function formatarReal(valor: number): string {
 }
 
 /**
- * Modal de checkout da plataforma RifaTudo (Preço Único R$ 19,90 ou Plano Pro R$ 49,90/mês).
- * Gera QR Code Pix + BR Code e disponibiliza botão simulador de efetivação de compra em modo local.
+ * Modal de checkout da plataforma RifaTudo:
+ * - Publicação de cartelas acima de 10 cotas (R$ 5,00 a cada +10 cotas extras até 100);
+ * - Expansão de +10 cotas em rifa já existente (R$ 5,00 por bloco de +10);
+ * - Plano Organizador Pro (R$ 49,90 / 30 dias) liberando até 100 cotas em rifas ilimitadas.
  * Protegido contra fechamento acidental fora do modal (fecha somente pelos botões explícitos).
  */
 export default function PlatformBillingModal({
+  mode,
   raffleId,
   raffleTitle,
+  totalTickets,
+  extraTickets = 10,
+  singleChargeAmount,
   onClose,
   onPaymentConfirmed,
 }: PlatformBillingModalProps) {
-  const [opcao, setOpcao] = useState<'SINGLE_RAFFLE' | 'PRO_PLAN'>(
-    raffleId ? 'SINGLE_RAFFLE' : 'PRO_PLAN'
+  const modoAtual: 'PUBLISH' | 'EXPAND' | 'PRO_ONLY' =
+    mode ?? (raffleId ? 'PUBLISH' : 'PRO_ONLY')
+
+  const tipoAvulso: 'SINGLE_RAFFLE' | 'EXPAND_TICKETS' =
+    modoAtual === 'EXPAND' ? 'EXPAND_TICKETS' : 'SINGLE_RAFFLE'
+
+  const valorAvulso =
+    singleChargeAmount != null
+      ? singleChargeAmount
+      : modoAtual === 'EXPAND'
+      ? Math.ceil(extraTickets / 10) * 5
+      : totalTickets && totalTickets > 10
+      ? Math.ceil((totalTickets - 10) / 10) * 5
+      : 5
+
+  const [opcao, setOpcao] = useState<TipoCobrancaPlataforma>(
+    modoAtual === 'PRO_ONLY' ? 'PRO_PLAN' : tipoAvulso
   )
   const [cobranca, setCobranca] = useState<CobrancaGerada | null>(null)
   const [gerando, setGerando] = useState(false)
@@ -50,19 +84,29 @@ export default function PlatformBillingModal({
   const [erro, setErro] = useState('')
 
   // Gera a cobrança Pix da plataforma (QR Code + BR Code)
-  const handleGerarCobranca = async (tipo: 'SINGLE_RAFFLE' | 'PRO_PLAN') => {
+  const handleGerarCobranca = async (tipo: TipoCobrancaPlataforma) => {
     setErro('')
     setGerando(true)
     setOpcao(tipo)
 
     try {
+      const payloadBody: Record<string, unknown> = {
+        chargeType: tipo,
+      }
+      if (raffleId) {
+        payloadBody.raffleId = raffleId
+      }
+      if (
+        tipo === 'EXPAND_TICKETS' ||
+        (tipo === 'PRO_PLAN' && modoAtual === 'EXPAND')
+      ) {
+        payloadBody.extraTickets = extraTickets
+      }
+
       const resposta = await fetch('/api/billing/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          chargeType: tipo,
-          ...(raffleId ? { raffleId } : {}),
-        }),
+        body: JSON.stringify(payloadBody),
       })
       const dados = (await resposta.json()) as {
         charge?: CobrancaGerada
@@ -82,7 +126,7 @@ export default function PlatformBillingModal({
     }
   }
 
-  // Botão simulador de efetivação de compra (libera publicação ou ativa Plano Pro)
+  // Botão simulador de efetivação de compra (libera publicação, adiciona cotas ou ativa Plano Pro)
   const handleSimularEfetivacao = async () => {
     if (!cobranca) return
     setErro('')
@@ -96,11 +140,7 @@ export default function PlatformBillingModal({
       })
 
       const dados = (await resposta.json()) as {
-        result?: {
-          chargeType: 'SINGLE_RAFFLE' | 'PRO_PLAN'
-          publishedRaffleSlug: string | null
-          planExpiresAt: string | null
-        }
+        result?: ResultadoConfirmacaoBilling
         error?: string
       }
 
@@ -128,6 +168,20 @@ export default function PlatformBillingModal({
     }
   }
 
+  const tituloModal =
+    modoAtual === 'EXPAND'
+      ? `Adicionar +${extraTickets} cotas${raffleTitle ? ` em "${raffleTitle}"` : ''}`
+      : modoAtual === 'PUBLISH' && raffleTitle
+      ? `Publicar "${raffleTitle}"`
+      : 'Ativar Plano Organizador Pro'
+
+  const rotuloCobrancaGerada =
+    cobranca?.chargeType === 'PRO_PLAN'
+      ? 'Plano Organizador Pro (30 dias)'
+      : cobranca?.chargeType === 'EXPAND_TICKETS'
+      ? `Expansão +${cobranca.extraTickets} cotas`
+      : `Liberação de cartela (${totalTickets || ''} cotas)`
+
   return (
     <div
       className={style.modalBackdrop}
@@ -140,12 +194,10 @@ export default function PlatformBillingModal({
           <div>
             <span className={style.modalEyebrow}>Checkout RifaTudo</span>
             <h3 id="titulo-modal-billing" className={style.modalTitle}>
-              {raffleTitle
-                ? `Publicar "${raffleTitle}"`
-                : 'Ativar Plano Organizador Pro'}
+              {tituloModal}
             </h3>
             <p className={style.modalSubtitle}>
-              Escolha a modalidade e efetive o pagamento para liberar imediatamente.
+              Rifas até 10 cotas são grátis para sempre. Escolha expansão avulsa ou Plano Pro para até 100 cotas.
             </p>
           </div>
 
@@ -163,15 +215,17 @@ export default function PlatformBillingModal({
           {!cobranca ? (
             <>
               <div className={style.payTabs}>
-                {raffleId && (
+                {modoAtual !== 'PRO_ONLY' && raffleId && (
                   <button
                     type="button"
                     className={`${style.payTab} ${
-                      opcao === 'SINGLE_RAFFLE' ? style.payTabActive : ''
+                      opcao === tipoAvulso ? style.payTabActive : ''
                     }`}
-                    onClick={() => setOpcao('SINGLE_RAFFLE')}
+                    onClick={() => setOpcao(tipoAvulso)}
                   >
-                    Preço Único • R$ 19,90
+                    {modoAtual === 'EXPAND'
+                      ? `+${extraTickets} cotas • ${formatarReal(valorAvulso)}`
+                      : `Expansão (${totalTickets || 20} cotas) • ${formatarReal(valorAvulso)}`}
                   </button>
                 )}
 
@@ -181,23 +235,37 @@ export default function PlatformBillingModal({
                     opcao === 'PRO_PLAN' ? style.payTabActive : ''
                   }`}
                   onClick={() => setOpcao('PRO_PLAN')}
-                  style={!raffleId ? { gridColumn: '1 / -1' } : undefined}
+                  style={
+                    modoAtual === 'PRO_ONLY' || !raffleId
+                      ? { gridColumn: '1 / -1' }
+                      : undefined
+                  }
                 >
                   Plano Pro • R$ 49,90/mês
                 </button>
               </div>
 
               <div className={style.ruleNotice}>
-                {opcao === 'SINGLE_RAFFLE' ? (
+                {opcao === 'EXPAND_TICKETS' ? (
                   <>
-                    <strong>Preço Único (R$ 19,90):</strong> taxa única para liberar e publicar
-                    esta rifa com 0% de comissão sobre as cotas vendidas.
+                    <strong>Expansão +{extraTickets} cotas ({formatarReal(valorAvulso)}):</strong>{' '}
+                    adiciona imediatamente +{extraTickets} novos números à cartela (R$ 5,00 por bloco de 10, até o máximo de 100 números), sem comissão sobre suas vendas.
+                  </>
+                ) : opcao === 'SINGLE_RAFFLE' ? (
+                  <>
+                    <strong>Expansão avulsa ({formatarReal(valorAvulso)}):</strong>{' '}
+                    suas primeiras 10 cotas são grátis e você paga R$ 5,00 a cada +10 cotas adicionais nesta cartela ({totalTickets || 20} cotas no total), com 0% de comissão sobre as vendas.
                   </>
                 ) : (
                   <>
-                    <strong>Plano Organizador Pro (R$ 49,90 / 30 dias):</strong> publique
-                    quantas rifas quiser durante 30 dias sem pagar taxa por campanha
-                    {raffleId ? ' (já publica esta rifa agora!)' : ''}.
+                    <strong>Plano Organizador Pro (R$ 49,90 / 30 dias):</strong> crie e publique
+                    quantas rifas quiser com até 100 cotas por cartela e adicione +10 cotas na hora sem pagar taxa por bloco
+                    {modoAtual === 'EXPAND'
+                      ? ` (já adiciona +${extraTickets} cotas agora!)`
+                      : raffleId
+                      ? ' (já publica esta rifa agora!)'
+                      : ''}
+                    .
                   </>
                 )}
               </div>
@@ -215,7 +283,7 @@ export default function PlatformBillingModal({
                   onClick={onClose}
                   disabled={gerando}
                 >
-                  Deixar em rascunho
+                  {modoAtual === 'PUBLISH' ? 'Deixar em rascunho' : 'Cancelar'}
                 </button>
                 <button
                   type="button"
@@ -225,7 +293,9 @@ export default function PlatformBillingModal({
                 >
                   {gerando
                     ? 'Gerando Pix...'
-                    : `Gerar Pix (${opcao === 'PRO_PLAN' ? 'R$ 49,90' : 'R$ 19,90'})`}
+                    : `Gerar Pix (${
+                        opcao === 'PRO_PLAN' ? 'R$ 49,90' : formatarReal(valorAvulso)
+                      })`}
                 </button>
               </div>
             </>
@@ -233,10 +303,7 @@ export default function PlatformBillingModal({
             <>
               <div className={style.brcodeBox}>
                 <span>
-                  {cobranca.chargeType === 'PRO_PLAN'
-                    ? 'Plano Organizador Pro (30 dias)'
-                    : 'Taxa de Publicação — Preço Único'}{' '}
-                  • {formatarReal(cobranca.amount)}
+                  {rotuloCobrancaGerada} • {formatarReal(cobranca.amount)}
                 </span>
 
                 <div className={style.qrBox}>
