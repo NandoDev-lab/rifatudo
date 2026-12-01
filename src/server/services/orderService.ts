@@ -5,6 +5,52 @@ import { gerarPixManualDoCriador } from '@/server/providers/pixProvider'
 // Prazo máximo de validade de uma pré-compra sem pagamento: 5 minutos
 export const PRE_COMPRA_TTL_MS = 5 * 60 * 1000
 
+// Intervalo mínimo entre sincronizações passivas da mesma rifa quando não há vencimento iminente
+const SYNC_COOLDOWN_MS = 3000
+// Micro-cache de leitura da cartela pública para absorver picos de visitantes simultâneos
+const BOARD_CACHE_TTL_MS = 2000
+
+interface EntradaCacheCartela {
+  tickets: CotaPublicaView[]
+  cachedAtMs: number
+  earliestReservedUntilMs: number | null
+}
+
+interface EstadoOtimizacaoCartela {
+  syncEmAndamento: Map<string, Promise<void>>
+  ultimoSyncMs: Map<string, number>
+  proximoVencimentoConhecidoMs: Map<string, number | null>
+  cacheCartela: Map<string, EntradaCacheCartela>
+  leituraEmAndamento: Map<string, Promise<CotaPublicaView[]>>
+}
+
+const globalBoardRef = globalThis as unknown as {
+  __rifatudoBoardOpt?: EstadoOtimizacaoCartela
+}
+
+function obterEstadoCartela(): EstadoOtimizacaoCartela {
+  if (!globalBoardRef.__rifatudoBoardOpt) {
+    globalBoardRef.__rifatudoBoardOpt = {
+      syncEmAndamento: new Map(),
+      ultimoSyncMs: new Map(),
+      proximoVencimentoConhecidoMs: new Map(),
+      cacheCartela: new Map(),
+      leituraEmAndamento: new Map(),
+    }
+  }
+  return globalBoardRef.__rifatudoBoardOpt
+}
+
+/**
+ * Invalida o micro-cache da cartela de uma rifa imediatamente após qualquer mutação
+ * (nova pré-compra, pagamento confirmado, comprovante recusado, expansão ou sorteio).
+ */
+export function invalidarCacheCartela(raffleId: string): void {
+  const estado = obterEstadoCartela()
+  estado.cacheCartela.delete(raffleId)
+  estado.ultimoSyncMs.delete(raffleId)
+}
+
 export interface CriarPreCompraInput {
   slug: string
   ticketCodes: string[]
@@ -34,13 +80,39 @@ export function formatarNomePublicoComprador(nomeCompleto: string): string {
 }
 
 /**
- * Sincroniza as pré-compras expiradas (> 5 minutos sem pagamento) de uma rifa.
- * - Marca pedidos PENDING com expiresAt <= agora como EXPIRED.
- * - Retorna ao estado inicial (AVAILABLE) toda cota RESERVED que não possua
- *   nenhuma outra pré-compra ativa vinculada.
+ * Executa a transação real de expiração de pré-compras (> 5 min) de uma rifa no PostgreSQL.
+ * Otimizada para só abrir transação de escrita quando houver pedidos vencidos ou cotas presas.
  */
-export async function sincronizarExpiracoesRifa(raffleId: string): Promise<void> {
+async function executarSincronizacaoRifaNoBanco(raffleId: string): Promise<void> {
   const agora = new Date()
+  const estado = obterEstadoCartela()
+
+  // Verificação rápida somente leitura antes de abrir transação de escrita
+  const [pedidoVencido, cotaExpirada] = await Promise.all([
+    prisma.order.findFirst({
+      where: {
+        raffleId,
+        status: OrderStatus.PENDING,
+        expiresAt: { lte: agora },
+      },
+      select: { id: true },
+    }),
+    prisma.ticket.findFirst({
+      where: {
+        raffleId,
+        status: TicketStatus.RESERVED,
+        OR: [{ reservedUntil: null }, { reservedUntil: { lte: agora } }],
+      },
+      select: { id: true },
+    }),
+  ])
+
+  if (!pedidoVencido && !cotaExpirada) {
+    estado.ultimoSyncMs.set(raffleId, Date.now())
+    return
+  }
+
+  let proximoVencimento: number | null = null
 
   await prisma.$transaction(async (tx) => {
     // 1. Localiza e expira todos os pedidos pendentes cujo prazo de 5 minutos venceu
@@ -107,16 +179,21 @@ export async function sincronizarExpiracoesRifa(raffleId: string): Promise<void>
     for (const cota of cotasEmPreCompra) {
       if (cota.orderLinks.length === 0) {
         idsParaLiberar.push(cota.id)
-      } else if (expirados.count > 0) {
-        // Atualiza o maior prazo ativo entre os interessados restantes
+      } else {
         const maiorPrazo = cota.orderLinks.reduce(
           (max, link) =>
             link.order.expiresAt > max ? link.order.expiresAt : max,
           cota.orderLinks[0].order.expiresAt
         )
+        const ms = maiorPrazo.getTime()
+        if (proximoVencimento === null || ms < proximoVencimento) {
+          proximoVencimento = ms
+        }
+
         if (
-          !cota.reservedUntil ||
-          cota.reservedUntil.getTime() !== maiorPrazo.getTime()
+          expirados.count > 0 &&
+          (!cota.reservedUntil ||
+            cota.reservedUntil.getTime() !== maiorPrazo.getTime())
         ) {
           await tx.ticket.update({
             where: { id: cota.id },
@@ -139,6 +216,86 @@ export async function sincronizarExpiracoesRifa(raffleId: string): Promise<void>
       })
     }
   })
+
+  estado.ultimoSyncMs.set(raffleId, Date.now())
+  estado.proximoVencimentoConhecidoMs.set(raffleId, proximoVencimento)
+  estado.cacheCartela.delete(raffleId)
+}
+
+/**
+ * Sincroniza as pré-compras expiradas (> 5 minutos sem pagamento) de uma rifa
+ * usando coalescência (single-flight) + cooldown inteligente para evitar dezenas de
+ * transações simultâneas no PostgreSQL sob picos de visitantes, preservando precisão exata.
+ */
+export async function sincronizarExpiracoesRifa(
+  raffleId: string,
+  opcoes: { force?: boolean } = {}
+): Promise<void> {
+  const estado = obterEstadoCartela()
+  const agoraMs = Date.now()
+
+  // Se já existe uma sincronização em execução para esta rifa, aguarda a mesma Promise
+  const emAndamento = estado.syncEmAndamento.get(raffleId)
+  if (emAndamento) {
+    await emAndamento
+    return
+  }
+
+  if (!opcoes.force) {
+    const ultimoSync = estado.ultimoSyncMs.get(raffleId) ?? 0
+    const proximoVenc = estado.proximoVencimentoConhecidoMs.get(raffleId) ?? null
+    const temVencimentoAgora = proximoVenc !== null && agoraMs >= proximoVenc
+
+    // Só pula se ainda estiver dentro do cooldown E nenhuma pré-compra conhecida acabou de vencer
+    if (!temVencimentoAgora && agoraMs - ultimoSync < SYNC_COOLDOWN_MS) {
+      return
+    }
+  }
+
+  const promessa = executarSincronizacaoRifaNoBanco(raffleId).finally(() => {
+    estado.syncEmAndamento.delete(raffleId)
+  })
+  estado.syncEmAndamento.set(raffleId, promessa)
+  await promessa
+}
+
+/**
+ * Varredura centralizada (chamada por manutenção/cron) que sincroniza apenas
+ * rifas que realmente possuem pedidos PENDING vencidos ou cotas RESERVED vencidas.
+ */
+export async function sincronizarTodasExpiracoesPendentes(): Promise<{
+  rafflesSynchronized: number
+}> {
+  const agora = new Date()
+
+  const [rifasComPedidosVencidos, rifasComCotasVencidas] = await Promise.all([
+    prisma.order.findMany({
+      where: {
+        status: OrderStatus.PENDING,
+        expiresAt: { lte: agora },
+      },
+      distinct: ['raffleId'],
+      select: { raffleId: true },
+    }),
+    prisma.ticket.findMany({
+      where: {
+        status: TicketStatus.RESERVED,
+        OR: [{ reservedUntil: null }, { reservedUntil: { lte: agora } }],
+      },
+      distinct: ['raffleId'],
+      select: { raffleId: true },
+    }),
+  ])
+
+  const idsUnicos = new Set<string>()
+  for (const r of rifasComPedidosVencidos) idsUnicos.add(r.raffleId)
+  for (const r of rifasComCotasVencidas) idsUnicos.add(r.raffleId)
+
+  for (const raffleId of idsUnicos) {
+    await sincronizarExpiracoesRifa(raffleId, { force: true })
+  }
+
+  return { rafflesSynchronized: idsUnicos.size }
 }
 
 /**
@@ -171,7 +328,7 @@ export async function criarPreCompra(input: CriarPreCompraInput) {
   }
 
   // Garante estado atualizado antes de validar disponibilidade
-  await sincronizarExpiracoesRifa(rifa.id)
+  await sincronizarExpiracoesRifa(rifa.id, { force: true })
 
   const agora = new Date()
   const expiresAt = new Date(agora.getTime() + PRE_COMPRA_TTL_MS)
@@ -267,6 +424,14 @@ export async function criarPreCompra(input: CriarPreCompraInput) {
     }
   })
 
+  // Atualiza cache e registra próximo vencimento conhecido para precisão de expiração
+  invalidarCacheCartela(rifa.id)
+  const estado = obterEstadoCartela()
+  const proxAtual = estado.proximoVencimentoConhecidoMs.get(rifa.id) ?? null
+  if (proxAtual === null || expiresAt.getTime() < proxAtual) {
+    estado.proximoVencimentoConhecidoMs.set(rifa.id, expiresAt.getTime())
+  }
+
   // Gera QR Code escaneável + BR Code com a chave Pix cadastrada pelo criador da rifa
   let manualPixPayload: string | null = null
   let manualPixQrCode: string | null = null
@@ -294,7 +459,6 @@ export async function criarPreCompra(input: CriarPreCompraInput) {
  * - Trava as cotas como PAID atribuindo confirmedOrderId ao comprador vencedor.
  * - Marca automaticamente como SUPERSEDED todos os outros pedidos de pré-compra
  *   concorrentes que disputavam qualquer uma dessas cotas.
- * Será acionada na Fase 4 tanto pela aprovação Pix Manual quanto pelo webhook Pix Automático.
  */
 export async function confirmarPagamentoPedido(orderId: string) {
   const agora = new Date()
@@ -308,9 +472,9 @@ export async function confirmarPagamentoPedido(orderId: string) {
     throw new Error('Pedido não encontrado.')
   }
 
-  await sincronizarExpiracoesRifa(pedidoInicial.raffleId)
+  await sincronizarExpiracoesRifa(pedidoInicial.raffleId, { force: true })
 
-  return prisma.$transaction(async (tx) => {
+  const resultado = await prisma.$transaction(async (tx) => {
     const pedido = await tx.order.findUnique({
       where: { id: orderId },
       include: {
@@ -417,50 +581,111 @@ export async function confirmarPagamentoPedido(orderId: string) {
       supersededCount: concorrentes.length,
     }
   })
+
+  invalidarCacheCartela(pedidoInicial.raffleId)
+  return resultado
 }
 
 /**
- * Retorna o estado atualizado da cartela de uma rifa (já expirando reservas vencidas),
- * informando o comprador definitivo das cotas pagas e a quantidade de interessados em pré-compra.
+ * Retorna o estado atualizado da cartela de uma rifa com otimização single-flight + micro-cache
+ * (absorve picos de milhares de visitantes sem disparar consultas redundantes ao PostgreSQL,
+ * invalidando imediatamente caso exista qualquer pré-compra de 5 minutos vencida).
  */
-export async function obterCartelaPublica(raffleId: string): Promise<CotaPublicaView[]> {
-  await sincronizarExpiracoesRifa(raffleId)
-  const agora = new Date()
+export async function obterCartelaPublica(
+  raffleId: string,
+  opcoes: { bypassCache?: boolean } = {}
+): Promise<CotaPublicaView[]> {
+  const estado = obterEstadoCartela()
+  const agoraMs = Date.now()
 
-  const cotas = await prisma.ticket.findMany({
-    where: { raffleId },
-    orderBy: { code: 'asc' },
-    include: {
-      confirmedOrder: {
-        select: { buyerName: true },
-      },
-      orderLinks: {
-        where: {
-          order: {
-            OR: [
-              { status: OrderStatus.AWAITING_APPROVAL },
-              { status: OrderStatus.PENDING, expiresAt: { gt: agora } },
-            ],
-          },
+  if (!opcoes.bypassCache) {
+    const cache = estado.cacheCartela.get(raffleId)
+    if (cache) {
+      const idadeMs = agoraMs - cache.cachedAtMs
+      const temCotaVencidaNoCache =
+        cache.earliestReservedUntilMs !== null &&
+        agoraMs >= cache.earliestReservedUntilMs
+
+      if (idadeMs < BOARD_CACHE_TTL_MS && !temCotaVencidaNoCache) {
+        return cache.tickets
+      }
+    }
+
+    // Se outra requisição simultânea já está carregando a mesma cartela, compartilha a consulta
+    const leituraAtiva = estado.leituraEmAndamento.get(raffleId)
+    if (leituraAtiva) {
+      return leituraAtiva
+    }
+  }
+
+  const carregar = (async () => {
+    await sincronizarExpiracoesRifa(raffleId, { force: opcoes.bypassCache })
+    const agora = new Date()
+
+    const cotas = await prisma.ticket.findMany({
+      where: { raffleId },
+      orderBy: { code: 'asc' },
+      include: {
+        confirmedOrder: {
+          select: { buyerName: true },
         },
-        select: { orderId: true },
+        orderLinks: {
+          where: {
+            order: {
+              OR: [
+                { status: OrderStatus.AWAITING_APPROVAL },
+                { status: OrderStatus.PENDING, expiresAt: { gt: agora } },
+              ],
+            },
+          },
+          select: { orderId: true },
+        },
       },
-    },
+    })
+
+    let earliestReservedUntilMs: number | null = null
+    const view: CotaPublicaView[] = cotas.map((cota) => {
+      const reservedUntilIso =
+        cota.status === TicketStatus.RESERVED && cota.reservedUntil
+          ? cota.reservedUntil.toISOString()
+          : null
+
+      if (cota.status === TicketStatus.RESERVED && cota.reservedUntil) {
+        const ms = cota.reservedUntil.getTime()
+        if (earliestReservedUntilMs === null || ms < earliestReservedUntilMs) {
+          earliestReservedUntilMs = ms
+        }
+      }
+
+      return {
+        id: cota.id,
+        code: cota.code,
+        status: cota.status,
+        confirmedBuyerName:
+          cota.status === TicketStatus.PAID && cota.confirmedOrder
+            ? formatarNomePublicoComprador(cota.confirmedOrder.buyerName)
+            : null,
+        prePurchaseCount:
+          cota.status === TicketStatus.RESERVED ? cota.orderLinks.length : 0,
+        reservedUntil: reservedUntilIso,
+      }
+    })
+
+    estado.proximoVencimentoConhecidoMs.set(raffleId, earliestReservedUntilMs)
+    estado.cacheCartela.set(raffleId, {
+      tickets: view,
+      cachedAtMs: Date.now(),
+      earliestReservedUntilMs,
+    })
+
+    return view
+  })().finally(() => {
+    estado.leituraEmAndamento.delete(raffleId)
   })
 
-  return cotas.map((cota) => ({
-    id: cota.id,
-    code: cota.code,
-    status: cota.status,
-    confirmedBuyerName:
-      cota.status === TicketStatus.PAID && cota.confirmedOrder
-        ? formatarNomePublicoComprador(cota.confirmedOrder.buyerName)
-        : null,
-    prePurchaseCount:
-      cota.status === TicketStatus.RESERVED ? cota.orderLinks.length : 0,
-    reservedUntil:
-      cota.status === TicketStatus.RESERVED && cota.reservedUntil
-        ? cota.reservedUntil.toISOString()
-        : null,
-  }))
+  if (!opcoes.bypassCache) {
+    estado.leituraEmAndamento.set(raffleId, carregar)
+  }
+
+  return carregar
 }

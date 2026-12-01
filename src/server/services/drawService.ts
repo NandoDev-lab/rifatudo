@@ -3,6 +3,7 @@ import { OrderStatus, RaffleStatus, TicketStatus } from '@prisma/client'
 import { prisma } from '@/server/db'
 import {
   formatarNomePublicoComprador,
+  invalidarCacheCartela,
   sincronizarExpiracoesRifa,
 } from '@/server/services/orderService'
 import { enviarNotificacoesResultadoSorteio } from '@/server/services/notificationService'
@@ -62,7 +63,7 @@ export async function executarSorteioRifa({
   }
 
   // Sincroniza expirações pendentes antes de congelar a lista oficial de participantes
-  await sincronizarExpiracoesRifa(rifa.id)
+  await sincronizarExpiracoesRifa(rifa.id, { force: true })
 
   const resultado = await prisma.$transaction(async (tx) => {
     // Revalida atomicamente que o sorteio ainda não foi gravado por outra requisição paralela
@@ -175,6 +176,9 @@ export async function executarSorteioRifa({
       })),
     }
   })
+
+  // Invalida o cache público da cartela após encerrar o sorteio
+  invalidarCacheCartela(rifa.id)
 
   // Dispara os e-mails oficiais de resultado do sorteio aos participantes e ganhador
   await enviarNotificacoesResultadoSorteio(rifa.id)

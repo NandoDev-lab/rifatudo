@@ -1,18 +1,21 @@
 import Link from 'next/link'
 import Image from 'next/image'
-import { signOut } from 'next-auth/react'
+import { signOut, useSession } from 'next-auth/react'
 import style from '@/styles/navbar.module.css'
 
 // Propriedades esperadas pela barra de navegação do usuário autenticado
 interface NavbarLogedProps {
   nome?: string
+  isAdmin?: boolean
 }
 
 /**
  * Barra de navegação exibida no painel do organizador autenticado.
- * Oferece acesso rápido a Minhas Rifas, Nova Rifa e logout via Auth.js.
+ * Oferece acesso rápido a Minhas Rifas, Nova Rifa, Monitoramento (admin) e logout via Auth.js.
  */
-export default function Navbarloged({ nome }: NavbarLogedProps) {
+export default function Navbarloged({ nome, isAdmin }: NavbarLogedProps) {
+  const { data: session } = useSession()
+  const mostrarAdmin = Boolean(isAdmin || session?.user?.isAdmin)
   const nomeExibicao = nome?.trim() || 'Organizador'
   const inicial = nomeExibicao.charAt(0).toUpperCase()
 
@@ -45,6 +48,11 @@ export default function Navbarloged({ nome }: NavbarLogedProps) {
           <li>
             <Link href="/rifas">Vitrine Pública</Link>
           </li>
+          {mostrarAdmin && (
+            <li>
+              <Link href="/admin/capacidade">Monitoramento</Link>
+            </li>
+          )}
         </ul>
 
         <div className={style.actions}>

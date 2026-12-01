@@ -97,6 +97,22 @@ enum PlanTier {
   PRO  // Plano Organizador Pro com publicações ilimitadas enquanto ativo
 }
 
+// Papel de acesso do usuário na plataforma
+enum UserRole {
+  USER  // Organizador padrão
+  ADMIN // Administrador com acesso ao monitoramento e limites de capacidade
+}
+
+// Estado do comprador na fila inteligente / controle de capacidade
+enum QueueEntryStatus {
+  WAITING   // Aguardando na fila em ordem FIFO
+  ADMITTED  // Autorizado a preencher e registrar a pré-compra (sujeito a TTL curto)
+  COMPLETED // Pré-compra registrada com sucesso (vaga liberada imediatamente)
+  CANCELLED // Comprador cancelou ou fechou o modal antes de concluir
+  EXPIRED   // Permissão (TTL) ou espera na fila expirou por inatividade
+  FAILED    // Ocorreu erro ao processar a pré-compra (vaga liberada)
+}
+
 // Tipo de cobrança da plataforma RifaTudo
 enum PlatformChargeType {
   SINGLE_RAFFLE // Expansão/liberação de cotas acima de 10 na publicação (R$ 5,00 por bloco de +10)
@@ -117,6 +133,7 @@ model User {
   email         String    @unique
   passwordHash  String
   phone         String?
+  role          UserRole  @default(USER)
   planTier      PlanTier  @default(FREE)
   planExpiresAt DateTime? // Validade do Plano Organizador Pro (30 dias a partir da contratação)
   createdAt     DateTime  @default(now())
@@ -146,18 +163,22 @@ model Raffle {
   paymentMode    PaymentMode      @default(BOTH)
   manualPixKey   String?
   rules          Json?            // Lista de até 3 regras opcionais em formato JSON
-  drawDate        DateTime?
-  status          RaffleStatus     @default(DRAFT)
-  publicationPaid Boolean          @default(false) // Indica se a taxa de publicação avulsa ou Pro foi quitada
-  createdAt       DateTime         @default(now())
-  updatedAt       DateTime         @updatedAt
+  drawDate         DateTime?
+  status           RaffleStatus     @default(DRAFT)
+  publicationPaid  Boolean          @default(false) // Indica se a taxa de publicação avulsa ou Pro foi quitada
+  maxConcurrentOps Int?             // Limite individual de operações simultâneas (null = usa padrão global)
+  peakQueueSize    Int              @default(0)     // Maior tamanho de fila já registrado nesta rifa
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
 
-  owner              User                @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  owner              User                 @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   tickets            Ticket[]
   orders             Order[]
   drawAudit          DrawAudit?
   emailNotifications EmailNotification[]
   platformCharges    PlatformCharge[]
+  queueEntries       PurchaseQueueEntry[]
+  capacityAlerts     CapacityAlertLog[]
 
   @@index([ownerId])
   @@index([visibility, status])
@@ -311,4 +332,61 @@ model PlatformCharge {
 
   @@index([userId, status])
   @@index([raffleId])
+}
+
+// Configuração global persistente de capacidade e fila inteligente (registro singleton "default")
+model PlatformCapacityConfig {
+  id                  String   @id @default("default")
+  defaultRaffleLimit  Int      @default(100) // Limite padrão de operações simultâneas por rifa
+  globalMaxConcurrent Int      @default(500) // Limite global de segurança na plataforma
+  grantTtlSeconds     Int      @default(45)  // Validade (TTL) da permissão de atendimento após admissão
+  waitingTtlSeconds   Int      @default(90)  // Tempo sem heartbeat para expirar comprador que saiu da fila
+  updatedById         String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+}
+
+// Fila individual por rifa e controle atômico de vagas de atendimento (FIFO + TTL)
+model PurchaseQueueEntry {
+  id              String           @id @default(cuid())
+  raffleId        String
+  sessionId       String           // Identificador estável da sessão (não depende apenas de IP)
+  fingerprintHash String?          // Hash auxiliar leve para detecção de abusos
+  sequenceNumber  Int              @default(autoincrement()) // Ordem estrita FIFO de entrada
+  status          QueueEntryStatus @default(WAITING)
+  tokenHash       String?          @unique // Hash SHA-256 do token temporário de uso único (quando ADMITTED)
+  admittedAt      DateTime?
+  expiresAt       DateTime?        // Prazo limite (TTL) da vaga admitida ou limite de espera
+  lastHeartbeatAt DateTime         @default(now())
+  completedAt     DateTime?
+  releasedAt      DateTime?
+  orderId         String?          @unique // Pedido de pré-compra vinculado (idempotência e auditoria)
+  errorMessage    String?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  raffle Raffle @relation(fields: [raffleId], references: [id], onDelete: Cascade)
+
+  @@index([raffleId, status, sequenceNumber])
+  @@index([status, expiresAt])
+  @@index([status, lastHeartbeatAt])
+  @@index([raffleId, sessionId, status])
+  @@index([createdAt])
+}
+
+// Registro de alertas operacionais para o painel administrativo de capacidade
+model CapacityAlertLog {
+  id        String   @id @default(cuid())
+  severity  String   // INFO, WARNING, CRITICAL
+  category  String   // RAFFLE_NEAR_LIMIT, GLOBAL_NEAR_LIMIT, RATE_LIMIT_SPIKE, QUEUE_ERROR, DB_ERROR
+  raffleId  String?
+  message   String
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  raffle Raffle? @relation(fields: [raffleId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([category, createdAt])
+  @@index([raffleId, createdAt])
 }

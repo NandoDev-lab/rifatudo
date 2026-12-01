@@ -36,8 +36,11 @@ interface PrePurchaseModalProps {
   raffleTitle: string
   ticketPrice: number
   selectedTickets: CotaPublicaView[]
+  queueEntryId?: string | null
+  queueToken?: string | null
   onClose: () => void
   onBoardUpdated: () => Promise<void>
+  onRequestNewQueueSlot?: () => Promise<{ entryId: string; queueToken: string } | null>
 }
 
 function formatarReal(valor: number): string {
@@ -66,8 +69,11 @@ export default function PrePurchaseModal({
   raffleTitle,
   ticketPrice,
   selectedTickets,
+  queueEntryId,
+  queueToken,
   onClose,
   onBoardUpdated,
+  onRequestNewQueueSlot,
 }: PrePurchaseModalProps) {
   const { data: session } = useSession()
   const valorTotalSelecionado = Number(
@@ -78,6 +84,9 @@ export default function PrePurchaseModal({
     (t) => t.status === 'RESERVED'
   )
 
+  const [tokenAtual, setTokenAtual] = useState<string | null>(queueToken ?? null)
+  const [entryIdAtual, setEntryIdAtual] = useState<string | null>(queueEntryId ?? null)
+  const [vagaConsumida, setVagaConsumida] = useState(false)
   const [buyerName, setBuyerName] = useState(session?.user?.name || '')
   const [buyerPhone, setBuyerPhone] = useState('')
   const [buyerEmail, setBuyerEmail] = useState(session?.user?.email || '')
@@ -97,6 +106,49 @@ export default function PrePurchaseModal({
   const [copiadoTexto, setCopiadoTexto] = useState<string | null>(null)
 
   // Modal permanece aberto contra cliques externos ou ESC acidentais; fecha apenas pelos botões explícitos
+
+  // Sincroniza token caso uma nova vaga seja recebida via props
+  useEffect(() => {
+    if (queueToken) setTokenAtual(queueToken)
+    if (queueEntryId) setEntryIdAtual(queueEntryId)
+  }, [queueToken, queueEntryId])
+
+  // Libera imediatamente a vaga de atendimento se o comprador fechar a aba antes de registrar a pré-compra
+  useEffect(() => {
+    if (pedido || vagaConsumida || !entryIdAtual) return
+    const aoSair = () => {
+      try {
+        const url = `/api/public/raffles/${encodeURIComponent(raffleSlug)}/queue/release`
+        navigator.sendBeacon(
+          url,
+          new Blob([JSON.stringify({ entryId: entryIdAtual, reason: 'CANCELLED' })], {
+            type: 'application/json',
+          })
+        )
+      } catch {
+        // TTL automático no servidor garante a liberação
+      }
+    }
+    window.addEventListener('pagehide', aoSair)
+    return () => window.removeEventListener('pagehide', aoSair)
+  }, [pedido, vagaConsumida, entryIdAtual, raffleSlug])
+
+  // Libera explicitamente a vaga caso o comprador clique em Cancelar/Fechar antes de concluir a pré-compra
+  const handleFecharModal = () => {
+    if (!pedido && !vagaConsumida && entryIdAtual) {
+      void fetch(
+        `/api/public/raffles/${encodeURIComponent(raffleSlug)}/queue/release`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ entryId: entryIdAtual, reason: 'CANCELLED' }),
+        }
+      ).catch(() => {
+        // Coberto pelo TTL
+      })
+    }
+    onClose()
+  }
 
   // Gera ou recupera a cobrança Pix Automático (BR Code EMV)
   const carregarPixAutomatico = useCallback(async (orderId: string) => {
@@ -173,6 +225,20 @@ export default function PrePurchaseModal({
 
     setEnviando(true)
     try {
+      let tokenParaEnvio = tokenAtual
+
+      // Se a autorização anterior já foi consumida em erro recuperável ou expirou, solicita nova vaga
+      if (!tokenParaEnvio && onRequestNewQueueSlot) {
+        const novaVaga = await onRequestNewQueueSlot()
+        if (!novaVaga) {
+          // O comprador entrou na fila; o modal de fila assume o controle
+          return
+        }
+        tokenParaEnvio = novaVaga.queueToken
+        setTokenAtual(novaVaga.queueToken)
+        setEntryIdAtual(novaVaga.entryId)
+      }
+
       const resposta = await fetch(
         `/api/public/raffles/${encodeURIComponent(raffleSlug)}/orders`,
         {
@@ -183,6 +249,7 @@ export default function PrePurchaseModal({
             buyerName: buyerName.trim(),
             buyerPhone: buyerPhone.trim(),
             buyerEmail: buyerEmail.trim(),
+            ...(tokenParaEnvio ? { queueToken: tokenParaEnvio } : {}),
           }),
         }
       )
@@ -190,13 +257,19 @@ export default function PrePurchaseModal({
       const dados = (await resposta.json()) as {
         error?: string
         order?: PedidoPreCompraCriado
+        queueRequired?: boolean
       }
 
       if (!resposta.ok || !dados.order) {
+        // Token já foi consumido/invalidado no servidor; limpa para obter um novo na próxima tentativa
+        setTokenAtual(null)
         setErro(dados.error || 'Não foi possível registrar a pré-compra.')
         return
       }
 
+      // Vaga de atendimento já foi liberada no servidor no ato da criação da pré-compra!
+      setVagaConsumida(true)
+      setTokenAtual(null)
       setPedido(dados.order)
       setStatusPedido(dados.order.status)
 
@@ -351,7 +424,7 @@ export default function PrePurchaseModal({
           <button
             type="button"
             className={style.closeBtn}
-            onClick={onClose}
+            onClick={handleFecharModal}
             aria-label="Fechar modal"
           >
             ✕
@@ -426,7 +499,7 @@ export default function PrePurchaseModal({
               <button
                 type="button"
                 className={style.modalSecondaryBtn}
-                onClick={onClose}
+                onClick={handleFecharModal}
                 disabled={enviando}
               >
                 Cancelar

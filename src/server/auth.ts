@@ -3,6 +3,7 @@ import CredentialsProvider from 'next-auth/providers/credentials'
 import bcrypt from 'bcryptjs'
 import { z } from 'zod'
 import { prisma } from '@/server/db'
+import { emailEhAdminPorAmbiente } from '@/server/authAdmin'
 
 // Esquema de validação das credenciais de login recebidas no servidor
 const esquemaLogin = z.object({
@@ -54,26 +55,39 @@ export const authOptions: NextAuthOptions = {
           return null
         }
 
+        const isAdmin =
+          usuario.role === 'ADMIN' || emailEhAdminPorAmbiente(usuario.email)
+
         return {
           id: usuario.id,
           name: usuario.name,
           email: usuario.email,
+          role: usuario.role,
+          isAdmin,
         }
       },
     }),
   ],
   callbacks: {
-    // Inclui o ID do usuário no token JWT no momento do login
+    // Inclui o ID e o papel administrativo no token JWT no momento do login
     async jwt({ token, user }) {
       if (user) {
         token.id = user.id
+        token.role = user.role ?? 'USER'
+        token.isAdmin = Boolean(
+          user.isAdmin ||
+            user.role === 'ADMIN' ||
+            emailEhAdminPorAmbiente(user.email)
+        )
       }
       return token
     },
-    // Expõe o ID do usuário no objeto de sessão acessível no servidor e no cliente
+    // Expõe ID e status admin no objeto de sessão acessível no servidor e no cliente
     async session({ session, token }) {
       if (session.user && token.id) {
         session.user.id = token.id
+        session.user.role = token.role ?? 'USER'
+        session.user.isAdmin = Boolean(token.isAdmin)
       }
       return session
     },

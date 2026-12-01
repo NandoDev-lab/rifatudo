@@ -1,6 +1,11 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { BoardType, PrizeType } from '@prisma/client'
 import { listarRifasPublicas } from '@/server/services/raffleService'
+import {
+  gerarFingerprintAuxiliar,
+  lerSessaoFilaExistente,
+} from '@/server/services/queueSession'
+import { registrarVisitanteAtivo } from '@/server/services/visitorTelemetry'
 
 /**
  * Endpoint GET /api/raffles/public
@@ -18,6 +23,11 @@ export default async function handler(
 
   // Garante contagens atualizadas da vitrine sem cache obsoleto
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate')
+
+  // Telemetria leve em memória de visitantes navegando na vitrine pública (zero escrita no BD)
+  const chaveVisitante =
+    lerSessaoFilaExistente(req) || `anon_${gerarFingerprintAuxiliar(req)}`
+  registrarVisitanteAtivo(chaveVisitante)
 
   const search = Array.isArray(req.query.search)
     ? req.query.search[0]

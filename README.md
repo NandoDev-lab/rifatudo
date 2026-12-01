@@ -49,8 +49,22 @@ Plataforma web completa para criação, personalização, venda de cotas via Pix
 * `npm run typecheck` — validação de tipos TypeScript (`tsc --noEmit`)
 * `npm run lint` — análise estática ESLint
 * `npm run build` — build de produção Next.js
+* `npm run test:capacity` — executa a suíte automatizada de fila inteligente e controle de capacidade (com o servidor ativo em `http://localhost:3000`)
 * `npm run db:up` / `npm run db:down` — sobe/para PostgreSQL e Mailpit no Docker
 * `npm run db:migrate` / `npm run db:studio` — migrations e visualizador do banco
+
+## Fila Inteligente e Controle de Capacidade
+
+* **Navegação pública livre:** visitas à página inicial, vitrine (`/rifas`), abertura da rifa (`/r/[slug]`) e leitura da cartela (`GET /api/public/raffles/[slug]/board`) nunca entram em fila. A cartela usa micro-cache curto (2s) + coalescência single-flight para evitar sincronizações redundantes no PostgreSQL sem perder precisão nos 5 minutos de expiração.
+* **Fila individual por rifa + limite global de segurança:** aplicados apenas quando o visitante inicia uma operação de compra/pré-compra (`POST /api/public/raffles/[slug]/queue/enter`).
+  * Limite padrão inicial por rifa: **100** operações simultâneas.
+  * Limite global inicial da plataforma: **500** operações simultâneas.
+  * A vaga é liberada **imediatamente** assim que a pré-compra é registrada (não fica presa durante os 5 minutos de espera do pagamento Pix), ou em caso de cancelamento, erro ou expiração automática (TTL).
+* **Como alterar os limites (sem mexer no código):**
+  1. Defina o e-mail do administrador em `ADMIN_EMAILS="seu@email.com"` no `.env` (ou marque `role = 'ADMIN'` na tabela `"User"`).
+  2. Acesse `/admin/capacidade` autenticado como administrador.
+  3. Ajuste o **Limite padrão por rifa**, **Limite global da plataforma**, **TTLs** ou o **limite individual de cada rifa** em tempo real.
+* **Manutenção centralizada (Cron):** agende `POST /api/cron/maintenance` (cabeçalho `x-cron-secret: $CRON_SECRET`) para expirar pré-compras vencidas globalmente, promover filas e limpar registros históricos com mais de 7 dias.
 
 ## Preparação para Produção
 
@@ -59,4 +73,6 @@ Todas as integrações externas são controladas via `.env`:
 * `NEXTAUTH_URL` e `NEXTAUTH_SECRET` → domínio HTTPS e chave secreta de 32+ bytes
 * `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` → provedor SMTP real (Resend, Brevo, SendGrid, AWS SES)
 * `PIX_GATEWAY_PROVIDER` e `PIX_WEBHOOK_SECRET` → provedor Pix de produção e segredo do webhook
-* `CRON_SECRET` → segredo para agendar `POST /api/cron/notifications` (ex.: Vercel Cron)
+* `CRON_SECRET` → segredo para agendar `POST /api/cron/notifications` e `POST /api/cron/maintenance`
+* `ADMIN_EMAILS` → e-mails com acesso ao painel `/admin/capacidade`
+* `QUEUE_SESSION_SECRET`, `CAPACITY_DEFAULT_RAFFLE_LIMIT`, `CAPACITY_GLOBAL_LIMIT`, `CAPACITY_GRANT_TTL_SECONDS`, `CAPACITY_WAITING_TTL_SECONDS` → parâmetros iniciais opcionais da fila inteligente

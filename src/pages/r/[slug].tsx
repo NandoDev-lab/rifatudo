@@ -13,7 +13,15 @@ import type { ResultadoSorteioView } from '@/server/services/drawService'
 import { TEMAS_DISPONIVEIS } from '@/components/theme'
 import Navbar from '@/components/navbar'
 import PrePurchaseModal from '@/components/PrePurchaseModal'
+import QueueWaitingModal, {
+  type VagaFilaAutorizada,
+} from '@/components/QueueWaitingModal'
 import AnimatedDrawModal from '@/components/AnimatedDrawModal'
+import {
+  gerarFingerprintAuxiliar,
+  lerSessaoFilaExistente,
+} from '@/server/services/queueSession'
+import { registrarVisitanteAtivo } from '@/server/services/visitorTelemetry'
 import style from '@/styles/rafflePublic.module.css'
 import drawStyle from '@/styles/draw.module.css'
 
@@ -68,6 +76,16 @@ export default function RafflePublicPage({
   const [buscaCota, setBuscaCota] = useState('')
   const [codigosSelecionados, setCodigosSelecionados] = useState<string[]>([])
   const [modalAberto, setModalAberto] = useState(false)
+  const [entrandoNaFila, setEntrandoNaFila] = useState(false)
+  const [erroFila, setErroFila] = useState('')
+  const [vagaAutorizada, setVagaAutorizada] = useState<VagaFilaAutorizada | null>(null)
+  const [estadoEsperaFila, setEstadoEsperaFila] = useState<{
+    entryId: string
+    position: number
+    totalWaiting: number
+    pollIntervalMs: number
+    message: string
+  } | null>(null)
   const [abrirReplaySorteio, setAbrirReplaySorteio] = useState(false)
   const [atualizando, setAtualizando] = useState(false)
 
@@ -93,13 +111,16 @@ export default function RafflePublicPage({
     }
   }, [raffle.slug, raffle.status])
 
-  // Atualiza a cartela periodicamente e imediatamente ao retornar para a aba do navegador
+  // Atualiza a cartela periodicamente (com jitter para evitar picos sincronizados e pausa em aba oculta)
   useEffect(() => {
     if (raffle.status !== 'ACTIVE') return
 
+    const intervaloMs = 15000 + Math.floor(Math.random() * 3000)
     const intervalo = setInterval(() => {
-      void atualizarCartela()
-    }, 10000)
+      if (document.visibilityState === 'visible') {
+        void atualizarCartela()
+      }
+    }, intervaloMs)
 
     const aoFocarAba = () => {
       if (document.visibilityState === 'visible') {
@@ -168,6 +189,73 @@ export default function RafflePublicPage({
       return [...anteriores, ticket.code]
     })
   }
+
+  // Solicita entrada controlada na operação de compra (fila individual + limite global)
+  const solicitarVagaNaFila = useCallback(async (): Promise<VagaFilaAutorizada | null> => {
+    setErroFila('')
+    setEntrandoNaFila(true)
+
+    try {
+      const resposta = await fetch(
+        `/api/public/raffles/${encodeURIComponent(raffle.slug)}/queue/enter`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+        }
+      )
+
+      const dados = (await resposta.json()) as {
+        queue?: {
+          entryId: string
+          status: 'ADMITTED' | 'WAITING'
+          queueToken: string | null
+          expiresAt: string | null
+          position: number
+          totalWaiting: number
+          pollIntervalMs: number
+          message: string
+        }
+        error?: string
+      }
+
+      if (!resposta.ok || !dados.queue) {
+        setErroFila(
+          dados.error || 'Não foi possível verificar a disponibilidade no momento.'
+        )
+        return null
+      }
+
+      const q = dados.queue
+      if (q.status === 'ADMITTED' && q.queueToken) {
+        const vaga: VagaFilaAutorizada = {
+          entryId: q.entryId,
+          queueToken: q.queueToken,
+          expiresAt: q.expiresAt,
+        }
+        setEstadoEsperaFila(null)
+        setVagaAutorizada(vaga)
+        setModalAberto(true)
+        return vaga
+      }
+
+      // Sem vaga imediata: abre o modal amigável de fila de espera (sem bloquear navegação anterior)
+      setModalAberto(false)
+      setVagaAutorizada(null)
+      setEstadoEsperaFila({
+        entryId: q.entryId,
+        position: q.position,
+        totalWaiting: q.totalWaiting,
+        pollIntervalMs: q.pollIntervalMs,
+        message: q.message,
+      })
+      return null
+    } catch {
+      setErroFila('Erro de conexão ao verificar a fila de atendimento. Tente novamente.')
+      return null
+    } finally {
+      setEntrandoNaFila(false)
+    }
+  }, [raffle.slug])
 
   // Objetos completos das cotas selecionadas (removendo automaticamente se alguma virou PAID)
   const cotasSelecionadas = tickets.filter(
@@ -477,12 +565,19 @@ export default function RafflePublicPage({
                   <button
                     type="button"
                     className={style.cartCheckoutBtn}
-                    onClick={() => setModalAberto(true)}
+                    disabled={entrandoNaFila}
+                    onClick={() => void solicitarVagaNaFila()}
                   >
-                    Continuar pré-compra →
+                    {entrandoNaFila ? 'Verificando vaga...' : 'Continuar pré-compra →'}
                   </button>
                 </div>
               </div>
+            )}
+
+            {erroFila && (
+              <p className={style.modalError} role="alert" style={{ marginTop: '0.85rem' }}>
+                {erroFila}
+              </p>
             )}
 
             {raffle.status === 'ACTIVE' && (
@@ -496,6 +591,27 @@ export default function RafflePublicPage({
           </section>
         </main>
 
+        {/* Modal de Fila de Espera (exibido apenas quando a rifa/plataforma atinge o limite simultâneo) */}
+        {estadoEsperaFila && cotasSelecionadas.length > 0 && (
+          <QueueWaitingModal
+            raffleSlug={raffle.slug}
+            raffleTitle={raffle.title}
+            entryId={estadoEsperaFila.entryId}
+            initialPosition={estadoEsperaFila.position}
+            initialTotalWaiting={estadoEsperaFila.totalWaiting}
+            initialPollIntervalMs={estadoEsperaFila.pollIntervalMs}
+            initialMessage={estadoEsperaFila.message}
+            onAdmitted={(vaga) => {
+              setEstadoEsperaFila(null)
+              setVagaAutorizada(vaga)
+              setModalAberto(true)
+            }}
+            onCancel={() => {
+              setEstadoEsperaFila(null)
+            }}
+          />
+        )}
+
         {/* Modal de Pré-compra (1 ou múltiplas cotas) */}
         {modalAberto && cotasSelecionadas.length > 0 && (
           <PrePurchaseModal
@@ -503,8 +619,12 @@ export default function RafflePublicPage({
             raffleTitle={raffle.title}
             ticketPrice={raffle.ticketPrice}
             selectedTickets={cotasSelecionadas}
+            queueEntryId={vagaAutorizada?.entryId ?? null}
+            queueToken={vagaAutorizada?.queueToken ?? null}
+            onRequestNewQueueSlot={solicitarVagaNaFila}
             onClose={() => {
               setModalAberto(false)
+              setVagaAutorizada(null)
               setCodigosSelecionados([])
               void atualizarCartela()
             }}
@@ -552,6 +672,12 @@ export const getServerSideProps: GetServerSideProps<RafflePublicProps> = async (
   if (!rifa) {
     return { notFound: true }
   }
+
+  // Telemetria leve de visitante abrindo a página da rifa (navegação 100% livre, zero escrita no BD)
+  const chaveVisitante =
+    lerSessaoFilaExistente(context.req) ||
+    `anon_${gerarFingerprintAuxiliar(context.req)}`
+  registrarVisitanteAtivo(chaveVisitante)
 
   // Rascunhos só podem ser visualizados pelo próprio dono autenticado
   let isOwnerPreview = false

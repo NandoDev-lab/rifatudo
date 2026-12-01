@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { getServerSession } from 'next-auth/next'
 import { authOptions } from '@/server/auth'
 import { recusarComprovanteManual } from '@/server/services/paymentService'
+import { invalidarCacheCartela } from '@/server/services/orderService'
 
 /**
  * Endpoint POST /api/raffles/[id]/orders/[orderId]/reject
@@ -37,6 +38,8 @@ export default async function handler(
       raffleId,
       orderId,
     })
+
+    invalidarCacheCartela(raffleId)
 
     return res.status(200).json({
       message: 'Comprovante recusado e status da cartela atualizado.',

@@ -10,6 +10,7 @@ import {
   obterStatusPlanoUsuario,
   PASSO_COTAS,
 } from '@/server/services/billingService'
+import { invalidarCacheCartela } from '@/server/services/orderService'
 
 const esquemaExpandir = z.object({
   extraTickets: z.coerce
@@ -111,6 +112,8 @@ export default async function handler(
     const resultado = await prisma.$transaction((tx) =>
       adicionarCotasNumericasNaTransacao(tx, rifa.id, extraTickets)
     )
+
+    invalidarCacheCartela(rifa.id)
 
     return res.status(200).json({
       message: `+${extraTickets} novos números adicionados à cartela pelo seu Plano Pro!`,
